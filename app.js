@@ -24,7 +24,18 @@ const ecrireKv = async (k, v) => (base ? acces('readwrite', (s) => (v === undefi
 
 let etat = { v: 2, lots: [], codes: {}, ajustFr: 0 }, cat = { maj: null, produits: [] }, parId = new Map(), codesCommuns = {}, hist = new Map(), vue = 'coffre', filtre = { q: '', tri: 'valeur', statut: 'scelle' };
 const photos = new Map();
-async function sauver() { try { await ecrireKv('etat', etat); } catch { toast('Enregistrement impossible : la mémoire du téléphone est peut-être pleine.'); } }
+let session = null, refLots = new Map(); // session : { acces, rafraichir, exp, uid, pseudo }
+const cleEtat = () => (session ? 'etat:' + session.uid : 'etat'), sansM = (l) => JSON.stringify({ ...l, m: undefined });
+const memoriser = () => { refLots = new Map(etat.lots.map((l) => [l.id, sansM(l)])); };
+// Date chaque changement : c'est ce qui permet de fusionner plusieurs téléphones sans rien perdre.
+function dater() {
+  const t = Date.now(), ici = new Set(); etat.sup ??= {};
+  for (const l of etat.lots) { ici.add(l.id); if (refLots.get(l.id) !== sansM(l)) { l.m = t; delete etat.sup[l.id]; } }
+  for (const id of refLots.keys()) if (!ici.has(id)) etat.sup[id] = t;
+  memoriser();
+}
+async function sauver() { dater(); await ranger(); bientot(); }
+async function ranger() { try { await ecrireKv(cleEtat(), etat); } catch { toast('Enregistrement impossible : la mémoire du téléphone est peut-être pleine.'); } }
 
 /* ---------- calculs ---------- */
 const P = (id) => { const p = parId.get(id); return p && { id: p[0], en: p[1], nom: p[2] || p[1], type: p[3], serie: p[4], prix: p[5], bas: p[6], tendance: p[7] }; };
@@ -161,12 +172,13 @@ const VUES = {
   reglages() {
     const n = Object.keys(etat.codes).length, age = cat.maj ? Math.round((new Date(jour() + 'T12:00') - new Date(cat.maj + 'T12:00')) / 864e5) : null;
     return `<div class="haut"><div class="etq">${marque()}<h1 style="margin-top:20px">Réglages</h1></div></div>
+      ${blocCompte()}
       <section style="padding-top:22px"><h2>Prix du marché</h2><p>${cat.maj ? `${cat.produits.length.toLocaleString('fr-FR')} produits, prix du ${dateFr(cat.maj)}.` : 'Le catalogue n’est pas encore chargé.'}</p>${age > 3 ? '<p class="info">Les prix n’ont pas été mis à jour depuis plusieurs jours : le relevé automatique est peut-être arrêté.</p>' : ''}<p class="petit">Moyenne des ventes Cardmarket, sinon tendance, relevée une fois par jour. Elle ne distingue ni la langue ni l’état : ajuste chaque item au besoin. Ce n’est pas une garantie de prix de revente.</p></section>
       <section><h2>Cote des items français</h2><p>Ajuste d’un coup tous tes items français. C’est une approximation : pour un prix plus juste, ouvre la fiche d’un item et tape le prix français constaté. Le réglage de la fiche passe toujours en premier.</p>
       <form id="fajust" class="filtres" style="grid-template-columns:minmax(0,1fr) auto;margin-top:12px"><input id="ajfr" inputmode="text" autocomplete="off" aria-label="Ajustement des items français en pourcentage" placeholder="ex. 10 ou -15" value="${etat.ajustFr ? e(String(etat.ajustFr).replace('.', ',')) : ''}"><button class="b fort">Appliquer (%)</button></form>
       ${ecartMedian() ? `<p class="info">D’après les ${ecartMedian().n} items que tu as réglés un par un, l’écart médian est de <b>${e(pctTxt(ecartMedian().v))}</b>.</p>` : '<p class="petit">Dès que 3 items français seront réglés sur leur fiche, l’appli te proposera un pourcentage.</p>'}</section>
-      <section><h2>Sauvegarde</h2><p>Ta collection est enregistrée seulement sur cet appareil. Fais une sauvegarde de temps en temps.</p><div class="pile"><button class="b fort" data-act="sauvegarder">Télécharger une sauvegarde</button><label class="b">Restaurer une sauvegarde<input type="file" id="restaurer" accept=".json,application/json"></label><button class="b" data-act="csv">Exporter pour un tableur (CSV)</button></div></section>
-      <section><h2>Codes-barres connus</h2><p>${n} code${n > 1 ? 's' : ''} appris sur cet appareil. Partage-les : tes amis n’auront pas à associer les mêmes boîtes.</p><div class="pile"><button class="b" data-act="partager" ${n ? '' : 'disabled'}>Partager mes codes</button></div></section>
+      <section><h2>Sauvegarde</h2><p>${session ? 'Ta collection est aussi dans ton compte, sauf les photos, qui restent sur ce téléphone.' : 'Ta collection est enregistrée seulement sur cet appareil. Fais une sauvegarde de temps en temps.'}</p><div class="pile"><button class="b fort" data-act="sauvegarder">Télécharger une sauvegarde</button><label class="b">Restaurer une sauvegarde<input type="file" id="restaurer" accept=".json,application/json"></label><button class="b" data-act="csv">Exporter pour un tableur (CSV)</button></div></section>
+      <section><h2>Codes-barres</h2><p>${S ? `${Object.keys({ ...codesCommuns, ...etat.codes }).length} codes reconnus. ${session ? 'Ceux que tu associes sont partagés automatiquement avec les autres utilisateurs.' : 'Crée un compte pour que ceux que tu associes profitent aussi aux autres.'}` : `${n} code${n > 1 ? 's' : ''} appris sur cet appareil.`}</p>${S ? '<p class="petit">Seuls le code-barres et le nom de l’item sont partagés. Jamais tes prix, tes achats ni ton identifiant.</p>' : `<div class="pile"><button class="b" data-act="partager" ${n ? '' : 'disabled'}>Partager mes codes</button></div>`}</section>
       <section><p class="petit">Appli indépendante, non affiliée à Nintendo, The Pokémon Company ni Cardmarket.</p></section>`;
   },
 };
@@ -240,8 +252,9 @@ async function camera() {
   }
 }
 const aide = (t) => { const a = $('#aide'); if (a) { a.textContent = t; a.hidden = false; } };
-function trouve(code) {
-  const a = etat.codes[code] ?? codesCommuns[code];
+async function trouve(code) {
+  let a = etat.codes[code] ?? codesCommuns[code];
+  if (a == null && S) { aide('Recherche du code…'); const ouverte = $('.tete'); a = await chercherCodeCommun(code); if (!dlg.open || $('.tete') !== ouverte) return; }
   if (typeof a === 'number' && P(a)) { const p = P(a); return fiche({ pid: p.id, nom: p.nom, type: p.type, serie: p.serie, code }, true); }
   if (a?.nom) return fiche({ nom: String(a.nom), type: a.type, code }, true);
   chercher(code);
@@ -370,13 +383,13 @@ function detail(id) {
 /* ---------- sauvegarde, export, partage ---------- */
 function telecharger(nom, contenu, type) { if (cat.demo) return toast('Le téléchargement marchera dans la vraie appli, pas dans cette démo.'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([contenu], { type })); a.download = nom; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 const enTexte = (b) => new Promise((ok, non) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = non; r.readAsDataURL(b); });
-async function sauvegarder() { const ph = {}; for (const l of etat.lots) { const b = await lireKv('photo:' + l.id).catch(() => null); if (b) ph[l.id] = await enTexte(b); } telecharger(`scellix-${jour()}.json`, JSON.stringify({ appli: 'scellix', ...etat, photos: ph }), 'application/json'); }
+async function sauvegarder() { const ph = {}; for (const l of etat.lots) { const b = await lireKv('photo:' + l.id).catch(() => null); if (b) ph[l.id] = await enTexte(b); } telecharger(`scellix-${jour()}.json`, JSON.stringify({ appli: 'scellix', ...etat, sup: undefined, vus: undefined, envoyes: undefined, photos: ph }), 'application/json'); }
 const codeValide = (c, a) => nettoyer(c) === c && ((Number.isInteger(a) && a > 0) || (typeof a?.nom === 'string' && a.nom.length < 200));
 function verifierLot(l) {
   const n = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null), t = (v) => (typeof v === 'string' ? v.slice(0, 500) : ''), d = (v) => (/^\d{4}-\d\d-\d\d$/.test(v) ? v : undefined);
   if (!l || !t(l.nom) || n(l.prix) == null || !(l.qte >= 1) || !d(l.date)) return null;
   const st = ['scelle', 'ouvert', 'vendu'].includes(l.statut) ? l.statut : 'scelle';
-  return { id: /^[a-z0-9]{6,24}$/.test(l.id) ? l.id : uid(), pid: Number.isInteger(l.pid) ? l.pid : null, nom: t(l.nom), type: l.type in TYPES ? l.type : 'autre', serie: t(l.serie), code: nettoyer(l.code ?? '') ?? '', prix: l.prix, qte: Math.trunc(l.qte), date: d(l.date), magasin: t(l.magasin), langue: t(l.langue), ajust: n(l.ajust) > -100 ? n(l.ajust) : null, manuel: n(l.manuel), cible: n(l.cible), note: t(l.note), statut: st, ...(st === 'vendu' ? { venteU: n(l.venteU) ?? 0, venteBrut: n(l.venteBrut) ?? undefined, frais: n(l.frais) ?? undefined, venteDate: d(l.venteDate) ?? d(l.date) } : {}), ...(st === 'ouvert' ? { ouvertDate: d(l.ouvertDate) ?? d(l.date) } : {}) };
+  return { m: n(l.m) ?? 1, id: /^[a-z0-9]{6,24}$/.test(l.id) ? l.id : uid(), pid: Number.isInteger(l.pid) ? l.pid : null, nom: t(l.nom), type: l.type in TYPES ? l.type : 'autre', serie: t(l.serie), code: nettoyer(l.code ?? '') ?? '', prix: l.prix, qte: Math.trunc(l.qte), date: d(l.date), magasin: t(l.magasin), langue: t(l.langue), ajust: n(l.ajust) > -100 ? n(l.ajust) : null, manuel: n(l.manuel), cible: n(l.cible), note: t(l.note), statut: st, ...(st === 'vendu' ? { venteU: n(l.venteU) ?? 0, venteBrut: n(l.venteBrut) ?? undefined, frais: n(l.frais) ?? undefined, venteDate: d(l.venteDate) ?? d(l.date) } : {}), ...(st === 'ouvert' ? { ouvertDate: d(l.ouvertDate) ?? d(l.date) } : {}) };
 }
 async function restaurer(f) {
   try {
@@ -403,8 +416,116 @@ async function recevoirCodes() {
   if (n) await sauver(); toast(n ? `${n} code${n > 1 ? 's' : ''}-barres ajouté${n > 1 ? 's' : ''}.` : 'Tu avais déjà tous ces codes.');
 }
 
+/* ---------- comptes et synchronisation ---------- */
+const CONF = self.SCELLIX ?? {}, S = /^https?:\/\/[^/]+$/.test(CONF.url ?? '') && CONF.cle ? CONF.url : null;
+const courriel = (p) => `${p}@scellix-app.github.io`; // adresse technique : aucun e-mail n'est envoyé ni demandé
+async function api(chemin, { methode = 'GET', corps, jeton: j, entetes, delai = 12000 } = {}) {
+  const rep = await fetch(S + chemin, { method: methode, signal: AbortSignal.timeout(delai), cache: 'no-store', referrerPolicy: 'no-referrer', headers: { apikey: CONF.cle, ...(j ? { Authorization: 'Bearer ' + j } : {}), ...(corps ? { 'Content-Type': 'application/json' } : {}), ...entetes }, body: corps && JSON.stringify(corps) });
+  const t = await rep.text(); let d = null; try { d = t ? JSON.parse(t) : null; } catch { /* réponse illisible */ }
+  if (!rep.ok) throw Object.assign(new Error('serveur'), { statut: rep.status, code: d?.error_code ?? d?.code }); return d;
+}
+const versSession = (d, pseudo) => ({ acces: d.access_token, rafraichir: d.refresh_token, exp: Date.now() + (d.expires_in ?? 3600) * 1000, uid: d.user.id, pseudo });
+let renouvellement = null;
+async function jeton() {
+  if (!session || session.expiree) throw Object.assign(new Error('session'), { statut: 401 });
+  if (session.exp - Date.now() > 60000) return session.acces;
+  renouvellement ??= (async () => { const avant = session; try { const d = await api('/auth/v1/token?grant_type=refresh_token', { methode: 'POST', corps: { refresh_token: avant.rafraichir } }); if (session === avant) { session = versSession(d, avant.pseudo); await ecrireKv('session', session); } } catch (x) { if (x.statut >= 400 && x.statut < 500 && x.statut !== 429 && session === avant) { session = { ...avant, expiree: true }; await ecrireKv('session', session); } throw x; } finally { renouvellement = null; } })();
+  await renouvellement; return session.acces;
+}
+const signature = (o) => JSON.stringify([(o.lots ?? []).map((l) => l.id + ':' + l.m).sort(), Object.entries(o.sup ?? {}).sort(), Object.entries(o.codes ?? {}).map(([c, a]) => c + ':' + (a?.nom ?? a)).sort(), o.ajustFr ?? 0]);
+function fusionner(d) {
+  const sup = { ...(etat.sup ?? {}) }; for (const [id, t] of Object.entries(d.sup ?? {})) if (/^[a-z0-9]{6,24}$/.test(id) && Number.isFinite(t)) sup[id] = Math.max(sup[id] ?? 0, t);
+  const m = new Map(etat.lots.map((l) => [l.id, l]));
+  for (const x of d.lots ?? []) { const l = verifierLot(x); if (l && (!m.has(l.id) || (m.get(l.id).m ?? 1) < l.m)) m.set(l.id, l); }
+  etat.lots = [...m.values()].filter((l) => !(sup[l.id] >= (l.m ?? 1))); etat.sup = sup;
+  for (const [c, a] of Object.entries(d.codes ?? {})) if (codeValide(c, a) && !(c in etat.codes)) etat.codes[c] = typeof a === 'number' ? a : { nom: a.nom, type: a.type in TYPES ? a.type : 'autre' };
+  if ((d.ajustM ?? 0) > (etat.ajustM ?? 0) && Number.isFinite(d.ajustFr)) { etat.ajustFr = d.ajustFr; etat.ajustM = d.ajustM; }
+  memoriser();
+}
+let retente = false, synchroEnCours = null, refaire = false, attente, etatSynchro = '';
+const bientot = () => { if (S && session) { clearTimeout(attente); attente = setTimeout(() => synchro(), 1500); } };
+function synchro() { if (!S || !session || session.expiree) return Promise.resolve(false); if (synchroEnCours) { refaire = true; return synchroEnCours; } return (synchroEnCours = faireSynchro().finally(() => { synchroEnCours = null; if (refaire) { refaire = false; bientot(); } })); }
+async function faireSynchro() {
+  const qui = session.uid, encore = () => session?.uid === qui;
+  try {
+    for (let i = 0; i < 5; i++) {
+      const j = await jeton(), [d] = await api('/rest/v1/collections?select=donnees,version', { jeton: j }); if (!encore()) return false;
+      const avant = signature(etat); if (d) fusionner(d.donnees);
+      if (signature(etat) !== avant) { await ranger(); await chargerHist(); if (!dlg.open && !mom.open) afficher(); }
+      if (d && signature(etat) === signature(d.donnees)) break;
+      const donnees = { v: 2, lots: etat.lots, sup: etat.sup ?? {}, codes: etat.codes, ajustFr: etat.ajustFr ?? 0, ajustM: etat.ajustM ?? 0 };
+      if (!d) { try { await api('/rest/v1/collections', { methode: 'POST', jeton: j, corps: { donnees } }); break; } catch (x) { if (x.statut === 409) continue; throw x; } }
+      const ok = await api(`/rest/v1/collections?version=eq.${d.version}&user_id=eq.${qui}`, { methode: 'PATCH', jeton: j, corps: { donnees, version: d.version + 1, maj: new Date().toISOString() }, entetes: { Prefer: 'return=representation' } });
+      if (ok?.length) break; // sinon un autre téléphone vient d'écrire : on relit et on refusionne
+    }
+    await envoyerCodes(qui); if (!encore()) return false; etatSynchro = 'Synchronisé à ' + new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    retente = false;
+  } catch (x) {
+    if (x.statut === 401 && encore() && !session.expiree && !retente) { retente = true; session.exp = 0; await jeton().catch(() => {}); if (encore() && !session.expiree) { refaire = true; return false; } } // accès révoqué : un seul renouvellement
+    etatSynchro = session?.expiree ? 'Session expirée : reconnecte-toi.' : x.statut ? 'La synchronisation a échoué, nouvel essai plus tard.' : 'Hors ligne : la synchronisation reprendra toute seule.'; majCompte(); return false; }
+  majCompte(); return true;
+}
+const majCompte = () => { const z = $('#etat-synchro'); if (z) z.textContent = etatSynchro; };
+async function envoyerCodes(qui) {
+  etat.envoyes ??= {}; const a = Object.entries(etat.codes).filter(([c, p]) => typeof p === 'number' && etat.envoyes[c] !== p); if (!a.length) return;
+  for (let i = 0; i < a.length; i += 500) { const lot = a.slice(i, i + 500); await api('/rest/v1/rpc/proposer_codes', { methode: 'POST', jeton: await jeton(), corps: { liste: lot.map(([c, p]) => ({ c, p })) } }); if (session?.uid !== qui) return; for (const [c, p] of lot) etat.envoyes[c] = p; }
+  await ranger();
+}
+const lireCodes = (corps, delai) => api('/rest/v1/rpc/lire_codes', { methode: 'POST', corps, delai });
+async function chargerCodes() {
+  if (!S) return; try { let apres = ''; const tous = {}; for (let i = 0; i < 40; i++) { const r = await lireCodes({ apres }); for (const { c, p } of r) if (codeValide(c, p)) tous[c] = p; if (r.length < 1000) break; apres = r.at(-1).c; } codesCommuns = { ...codesCommuns, ...tous }; await ecrireKv('codesCommuns', codesCommuns); } catch { /* la copie locale suffit */ }
+}
+async function chercherCodeCommun(code) { try { const [r] = await lireCodes({ un: code }, 3000); if (r && codeValide(r.c, r.p)) return (codesCommuns[code] = r.p); } catch { /* hors ligne */ } return null; }
+const neufEtat = () => ({ v: 2, lots: [], codes: {}, ajustFr: 0 });
+async function chargerEtat() {
+  const lu = await lireKv(cleEtat()); etat = { ...neufEtat(), ...(lu ?? {}) };
+  if (lu && !(lu.v >= 2)) { for (const l of etat.lots) if (l.ajust === 0) l.ajust = null; etat.v = 2; }
+  for (const l of etat.lots) { l.m ??= 1; if (!photos.has(l.id)) { const b = await lireKv('photo:' + l.id).catch(() => null); if (b) photos.set(l.id, URL.createObjectURL(b)); } }
+  memoriser();
+}
+const blocCompte = () => (!S ? '' : `<section style="padding-top:22px"><h2>Mon compte</h2>${session ? `<p>Connecté : <b>${e(session.pseudo)}</b></p><p class="petit" id="etat-synchro" role="status">${e(session.expiree ? 'Session expirée : reconnecte-toi.' : etatSynchro || 'Synchronisation…')}</p><div class="pile">${session.expiree ? '<button class="b fort" data-act="connexion">Se reconnecter</button>' : '<button class="b" data-act="synchroniser">Synchroniser maintenant</button><button class="b" data-act="motdepasse">Changer le mot de passe</button>'}<div class="duo"><button class="b" data-act="deconnexion">Se déconnecter</button><button class="b danger" data-act="supprimerCompte">Supprimer le compte</button></div></div>` : '<p>Retrouve ta collection sur tous tes appareils, et partage automatiquement les codes-barres que tu associes.</p><div class="pile"><button class="b fort" data-act="inscription">Créer un compte</button><button class="b" data-act="connexion">J’ai déjà un compte</button></div>'}</section>`);
+const champMdp = (id, nom, auto) => `<label class="large">${nom}<input id="${id}" type="password" autocomplete="${auto}" maxlength="72" required></label>`;
+function formulaire(titre, champs, bouton, envoyer, classe = 'fort') {
+  feuille(titre, `<form id="fcompte" novalidate><div class="grille">${champs}<label class="large" style="display:flex;gap:10px;align-items:center;font-weight:400"><input type="checkbox" id="voir" style="width:22px;min-height:22px;margin:0">Afficher le mot de passe</label></div><p class="info" id="err" role="alert" hidden></p><div class="pile"><button class="b ${classe}">${bouton}</button></div></form>`);
+  const f = $('#fcompte'), z = $('#err'), dire = (t) => { z.textContent = t; z.hidden = false; }; $('#voir').onchange = (ev) => $$('[autocomplete*=password]', f).forEach((i) => (i.type = ev.target.checked ? 'text' : 'password'));
+  f.onsubmit = async (ev) => { ev.preventDefault(); z.hidden = true; const b = $('button', f); if (b.disabled) return; b.disabled = true; try { await envoyer(dire); } catch (x) { dire(x.statut === 429 ? 'Trop d’essais. Attends quelques minutes.' : x.code === 'user_already_exists' || x.code === 'email_exists' ? 'Cet identifiant est déjà pris.' : x.code === 'weak_password' ? 'Ce mot de passe est trop facile à deviner.' : x.code === 'same_password' ? 'Choisis un mot de passe différent de l’ancien.' : x.statut === 400 || x.statut === 401 ? 'Identifiant ou mot de passe incorrect.' : x.statut ? 'Le serveur a refusé. Réessaie plus tard.' : 'Pas de connexion au serveur. Vérifie ton réseau.'); } finally { b.disabled = false; } };
+}
+const mdpCorrect = (m, p, dire) => (m.length < 10 ? dire('Le mot de passe doit faire au moins 10 caractères.') : p && m.toLowerCase().includes(p) ? dire('Le mot de passe ne doit pas contenir ton identifiant.') : /^(.)\1+$/.test(m) || /^(0123456789|1234567890|azertyuiop|qwertyuiop|motdepasse)/i.test(m) ? dire('Ce mot de passe est trop facile à deviner.') : true) === true;
+const seConnecter = (p, m) => api('/auth/v1/token?grant_type=password', { methode: 'POST', corps: { email: courriel(p), password: m } });
+function connexion(creer) {
+  const ici = session ? [] : etat.lots, nb = ici.reduce((t, l) => t + l.qte, 0);
+  formulaire(creer ? 'Créer un compte' : 'Se connecter', `<label class="large">Identifiant<input id="c-id" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="24" value="${e(session?.pseudo ?? '')}"></label>${champMdp('c-mdp', 'Mot de passe', creer ? 'new-password' : 'current-password')}${creer ? champMdp('c-mdp2', 'Le même, encore une fois', 'new-password') + '<p class="petit large">10 caractères minimum. Trois mots au hasard font un bon mot de passe. Note-le bien : aucun e-mail n’est demandé, donc il ne peut pas être récupéré en cas d’oubli.</p>' : ''}${nb ? `<label class="large" style="display:flex;gap:10px;align-items:center;font-weight:400"><input type="checkbox" id="c-prendre" checked style="width:22px;min-height:22px;margin:0;flex:none">${nb > 1 ? `Mettre les ${nb} items` : 'Mettre l’item'} de ce téléphone dans ce compte</label>` : ''}`, creer ? 'Créer mon compte' : 'Se connecter', async (dire) => {
+    const p = $('#c-id').value.trim().toLowerCase(), m = $('#c-mdp').value; if (!/^[a-z0-9](?:[a-z0-9_-]{1,22})[a-z0-9]$/.test(p)) return dire('L’identifiant doit faire 3 à 24 caractères : lettres sans accent, chiffres, tiret.');
+    if (creer) { if (!mdpCorrect(m, p, dire)) return; if (m !== $('#c-mdp2').value) return dire('Les deux mots de passe sont différents.'); } else if (!m) return dire('Tape ton mot de passe.');
+    const prendre = $('#c-prendre')?.checked ? structuredClone(etat.lots) : [], codes = prendre.length ? { ...etat.codes } : {}, aj = etat.ajustFr, invite = !session;
+    const d = creer ? await api('/auth/v1/signup', { methode: 'POST', corps: { email: courriel(p), password: m } }) : await seConnecter(p, m);
+    if (!d?.access_token) return dire('Le compte est créé mais le serveur attend une confirmation. Préviens la personne qui gère Scellix.');
+    clearTimeout(attente); session = versSession(d, p); await ecrireKv('session', session); etatSynchro = ''; await chargerEtat();
+    if (prendre.length) { const la = new Set(etat.lots.map((l) => l.id)); etat.lots.push(...prendre.filter((l) => !la.has(l.id))); etat.codes = { ...codes, ...etat.codes }; if (aj && !etat.ajustM) { etat.ajustFr = aj; etat.ajustM = Date.now(); } dater(); }
+    await ranger(); if (prendre.length && invite) await ecrireKv('etat', undefined);
+    dlg.close(); await chargerHist(); afficher('coffre', true); toast(creer ? 'Compte créé.' : 'Connecté.'); await synchro(); guetterCibles();
+  });
+}
+async function deconnexion() {
+  const ok = await synchro(), j = session && !session.expiree ? session.acces : null; const partir = async () => { clearTimeout(attente); if (j) api('/auth/v1/logout?scope=local', { methode: 'POST', jeton: j }).catch(() => {}); session = null; await ecrireKv('session', undefined); await chargerEtat(); await chargerHist(); afficher('reglages', true); toast('Déconnecté.'); };
+  if (ok) return partir(); toast('Les derniers changements ne sont pas synchronisés.', 'Quitter quand même', partir);
+}
+function motdepasse() {
+  formulaire('Changer le mot de passe', champMdp('c-old', 'Mot de passe actuel', 'current-password') + champMdp('c-mdp', 'Nouveau mot de passe', 'new-password') + champMdp('c-mdp2', 'Le même, encore une fois', 'new-password'), 'Changer', async (dire) => {
+    const m = $('#c-mdp').value; if (!mdpCorrect(m, session.pseudo, dire)) return; if (m !== $('#c-mdp2').value) return dire('Les deux mots de passe sont différents.');
+    const d = await seConnecter(session.pseudo, $('#c-old').value); session = versSession(d, session.pseudo); await ecrireKv('session', session);
+    await api('/auth/v1/user', { methode: 'PUT', jeton: session.acces, corps: { password: m } }); await api('/auth/v1/logout?scope=others', { methode: 'POST', jeton: session.acces }).catch(() => {}); dlg.close(); toast('Mot de passe changé. Les autres appareils seront déconnectés.');
+  });
+}
+function supprimerCompte() {
+  formulaire('Supprimer le compte', `<p class="large">Ton compte et la collection enregistrée en ligne seront effacés définitivement. Ta collection restera sur ce téléphone.</p>${champMdp('c-old', 'Mot de passe', 'current-password')}`, 'Supprimer définitivement', async () => {
+    const d = await seConnecter(session.pseudo, $('#c-old').value), cle = cleEtat(); await api('/rest/v1/rpc/supprimer_mon_compte', { methode: 'POST', jeton: d.access_token, corps: {} });
+    clearTimeout(attente); const garde = { ...etat, envoyes: {}, sup: {} }, inv = await lireKv('etat'); session = null; await ecrireKv('session', undefined); etat = garde; if (inv?.lots?.length) fusionner(inv); await ranger(); await ecrireKv(cle, undefined); await chargerEtat(); dlg.close(); afficher('reglages', true); toast('Compte supprimé.');
+  }, 'danger');
+}
+
 /* ---------- événements ---------- */
-const ACT = { fermerMoment: () => mom.close(),  scan, chercher: () => chercher(), fermer: () => dlg.close(), sauvegarder, csv, partager };
+const ACT = { fermerMoment: () => mom.close(), inscription: () => connexion(true), connexion: () => connexion(false), deconnexion, motdepasse, supprimerCompte, synchroniser: async () => { etatSynchro = 'Synchronisation…'; majCompte(); await synchro(); },  scan, chercher: () => chercher(), fermer: () => dlg.close(), sauvegarder, csv, partager };
 document.addEventListener('click', (ev) => {
   const b = ev.target.closest('button'); if (!b) return;
   if (b.id === 'ajouter') scan(); else if (b.dataset.vue) afficher(b.dataset.vue, true); else if (b.dataset.act) ACT[b.dataset.act](); else if (b.dataset.groupe) groupe(b.dataset.groupe); else if (b.dataset.lot) detail(b.dataset.lot);
@@ -414,7 +535,7 @@ document.addEventListener('input', (ev) => { if (ev.target.id === 'q') { filtre.
 document.addEventListener('submit', async (ev) => {
   if (ev.target.id !== 'fajust') return; ev.preventDefault(); const t = $('#ajfr').value.trim(), v = t ? nombre(t) : 0;
   if (v == null || v <= -100 || v > 1000) return toast('Tape un pourcentage, par exemple 10 ou -15.');
-  etat.ajustFr = v; await sauver(); afficher(); toast(v ? `Items français ajustés de ${pctTxt(v)}.` : 'Ajustement général retiré.');
+  etat.ajustFr = v; etat.ajustM = Date.now(); await sauver(); afficher(); toast(v ? `Items français ajustés de ${pctTxt(v)}.` : 'Ajustement général retiré.');
 });
 document.addEventListener('submit', (ev) => { if (ev.target.id !== 'fcode') return; ev.preventDefault(); const c = nettoyer($('#code').value); c ? trouve(c) : aide('Ce code n’est pas complet ou contient une erreur. Il faut 13 chiffres (ou 12, ou 8).'); });
 document.addEventListener('change', async (ev) => {
@@ -427,15 +548,15 @@ document.addEventListener('change', async (ev) => {
 async function catalogue() {
   const get = async (u) => { const r = await fetch(u); if (!r.ok) throw 0; return r.json(); };
   try { cat = await get('data/catalogue.json'); parId = new Map(cat.produits.map((p) => [p[0], p])); index = null; } catch { toast('Prix indisponibles : vérifie ta connexion.'); }
-  try { codesCommuns = await get('data/codes.json'); } catch { /* facultatif */ }
+  try { codesCommuns = { ...await get('data/codes.json'), ...(await lireKv('codesCommuns').catch(() => null) ?? {}) }; } catch { /* facultatif */ }
 }
 (async () => {
   base = await ouvrir();
-  try { const lu = await lireKv('etat'); etat = { ...etat, ...(lu ?? {}) }; if (lu && !(lu.v >= 2)) { for (const l of etat.lots) if (l.ajust === 0) l.ajust = null; etat.v = 2; await sauver(); } } catch { base = null; }
+try { if (S) session = await lireKv('session') ?? null; await chargerEtat(); } catch { base = null; etat = neufEtat(); }
   await catalogue();
   if (cat.demo) { $('#demo').hidden = false; if (!etat.lots.length) etat.lots = structuredClone(cat.demo); }
-  for (const l of etat.lots) { const b = await lireKv('photo:' + l.id).catch(() => null); if (b) photos.set(l.id, URL.createObjectURL(b)); }
-  afficher('coffre'); await recevoirCodes(); await chargerHist(); if (!dlg.open && vue === 'coffre') afficher(); guetterCibles();
+  afficher('coffre'); await recevoirCodes(); await chargerHist(); if (!dlg.open && vue === 'coffre') afficher(); guetterCibles(); chargerCodes(); synchro();
+  addEventListener('online', () => synchro()); document.addEventListener('visibilitychange', () => { if (!document.hidden) synchro(); });
   if (!cat.demo && 'serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
   let vu = jour(); document.addEventListener('visibilitychange', async () => { if (document.hidden || jour() === vu) return; vu = jour(); hist.clear(); await catalogue(); await chargerHist(); if (!dlg.open) afficher(); guetterCibles(); });
 })();

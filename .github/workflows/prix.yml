@@ -19,6 +19,9 @@ jobs:
         with:
           node-version: 22
       - run: node scripts/releve.mjs
+      - name: Codes-barres communs
+        continue-on-error: true
+        run: node scripts/codes.mjs
       - name: Publier les prix
         run: |
           git config user.name "github-actions[bot]"

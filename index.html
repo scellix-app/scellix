@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <title>Scellix</title>
 <meta name="claude:search" content="Appli de collection d'items scellés : on scanne le code-barres d'un coffret, d'un display ou d'un booster, on note le prix payé, et on suit la valeur, la plus-value, les ventes et le journal des achats. Interface de vitrine bordeaux et laiton, avec des effets holographiques.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' https://*.supabase.co; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#3b0e1e">
 <meta name="description" content="Scanne, range et suis la valeur de tes items scellés.">
@@ -25,6 +26,7 @@
 <dialog id="moment"><div></div></dialog>
 <dialog id="feuille"><div id="contenu"></div></dialog>
 <div id="toast" role="status"></div>
+<script src="config.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

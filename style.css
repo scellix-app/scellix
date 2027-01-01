@@ -80,3 +80,4 @@ dialog::backdrop{background:#0b0b1ab3}#contenu{padding:0 16px calc(24px + env(sa
 a{color:inherit}section>h2{margin-bottom:6px}
 .qte{color:var(--texte);margin-right:4px}
 .cible{display:inline-block;background:var(--holo);color:var(--encre);border-radius:4px;padding:1px 8px;font-size:14px;font-weight:600;margin-top:3px}
+input[type=checkbox]{accent-color:var(--jaune)}
