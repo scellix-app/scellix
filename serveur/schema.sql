@@ -95,15 +95,7 @@ begin
   get diagnostics n = row_count; return n;
 end $$;
 
--- Médiane des relevés de la dernière semaine connue, par item. Jamais qui a relevé.
-create or replace function public.lire_cotes(apres integer default 0) returns table (i integer, p numeric, d date) language sql stable security definer set search_path = '' as $$
-  select c.pid, round(percentile_cont(0.5) within group (order by c.prix)::numeric, 2), (max(c.le) at time zone 'Europe/Paris')::date
-  from public.cotes_fr c
-  join (select pid, max(le) dernier from public.cotes_fr where pid > apres and le > now() - interval '90 days' group by pid order by pid limit 1000) r on r.pid = c.pid
-  where c.le > r.dernier - interval '7 days'
-  group by c.pid order by c.pid
-$$;
-
-revoke all on function public.proposer_cotes(jsonb), public.lire_cotes(integer) from public, anon, authenticated;
-grant execute on function public.lire_cotes(integer) to anon, authenticated;
-grant execute on function public.proposer_cotes(jsonb) to authenticated;
+-- 5. Cotes automatiques (Data: ValoTCG), relevées chaque matin par serveur/releve-cotes, lancée par pg_cron.
+-- Schéma « prive » : jamais exposé. Le détail est dans les migrations du projet (cotes_automatiques_valo, cotes_valo_quotidiennes).
+-- Tables : reglages (clé interne), valo_liens (item Cardmarket -> produit Valo), valo_prix, valo_produits, valo_essais, valo_journal.
+-- public.lire_cotes(apres) renvoie pour chaque item la cote la plus récente : s = 'm' (relevée par les membres) ou 'v' (automatique).
