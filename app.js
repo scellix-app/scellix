@@ -266,15 +266,26 @@ async function camera() {
   v.srcObject = flux; await v.play().catch(() => {});
   const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true });
   setTimeout(() => { if (!fini) aide('Le film plastique gêne la lecture ? Incline un peu la boîte, ou tape les chiffres écrits sous le code-barres.'); }, 6000);
+  const vus = new Map(); // une lecture isolée peut être fausse à travers le film : on attend plusieurs lectures identiques
   while (!fini) {
-    if (v.videoWidth) { c.width = v.videoWidth; c.height = v.videoHeight; x.drawImage(v, 0, 0); let k = null; try { k = await lireImage(c, true); } catch { aide('Le lecteur n’a pas pu se charger. Vérifie ta connexion ou tape les chiffres.'); return arret(); } if (k && !fini) { arret(); navigator.vibrate?.(60); return trouve(k); } }
+    if (v.videoWidth) { c.width = v.videoWidth; c.height = v.videoHeight; x.drawImage(v, 0, 0); let k = null; try { k = await lireImage(c, true); } catch { aide('Le lecteur n’a pas pu se charger. Vérifie ta connexion ou tape les chiffres.'); return arret(); } if (k) vus.set(k, (vus.get(k) ?? 0) + 1); if (k && !fini && vus.get(k) >= (etat.codes[k] ?? codesCommuns[k] ? 2 : 3)) { arret(); navigator.vibrate?.(60); return trouve(k); } }
     await new Promise((f) => setTimeout(f, 180));
   }
 }
 const aide = (t) => { const a = $('#aide'); if (a) { a.textContent = t; a.hidden = false; } };
+// Les mini-tins d'une même série peuvent partager un code : on demande lequel c'est.
+const moule = (p) => /^(.+:\s*).+?(\s+(?:mini )?tin)$/i.exec(p[1])?.slice(1).join('|').toLowerCase();
+const modeles = (id) => { const p = parId.get(id), m = p && p[3] === 'tin' && moule(p); return m ? cat.produits.filter((x) => x[3] === 'tin' && moule(x) === m) : []; };
+function quelModele(liste, connu, code) {
+  const tri = [...liste].sort((a, b) => (b[0] === connu) - (a[0] === connu) || (a[2] || a[1]).localeCompare(b[2] || b[1], 'fr'));
+  feuille('Quel modèle ?', `<p class="info">Plusieurs modèles existent dans cette série. Regarde le dessin sur ta boîte.</p><ul class="liste" id="res">${tri.map((p) => `<li><button data-pid="${p[0]}"><span class="vign">${dessin(p[3], p[4] || p[2] || p[1], 54)}</span><span><span class="nom">${e((p[2] || p[1]).replace(/^.+?:\s*/, ''))}</span><span class="petit">${e(p[4] || p[1])}</span></span><span class="droite"><b>${p[5] ? eur(p[5]) : 'Sans prix'}</b></span></button></li>`).join('')}</ul><div class="pile"><button class="b" id="autre">C’est un autre item</button></div>`);
+  $('#res').onclick = (ev) => { const b = ev.target.closest('[data-pid]'); if (b) { const p = P(+b.dataset.pid); fiche({ pid: p.id, nom: p.nom, type: p.type, serie: p.serie, code }, true); } };
+  $('#autre').onclick = () => chercher(code);
+}
 async function trouve(code) {
   let a = etat.codes[code] ?? codesCommuns[code];
   if (a == null && S) { aide('Recherche du code…'); const ouverte = $('.tete'); a = await chercherCodeCommun(code); if (!dlg.open || $('.tete') !== ouverte) return; }
+  const mod = typeof a === 'number' ? modeles(a) : []; if (mod.length > 1) return quelModele(mod, a, code);
   if (typeof a === 'number' && P(a)) { const p = P(a); return fiche({ pid: p.id, nom: p.nom, type: p.type, serie: p.serie, code }, true); }
   if (a?.nom) return fiche({ nom: String(a.nom), type: a.type, code }, true);
   chercher(code);
@@ -285,7 +296,7 @@ let index; function trouver(q) {
 }
 function chercher(code) {
   const garde = brouillon;
-  feuille(code ? 'Quel est cet item ?' : 'Chercher un item', `${code ? `<p class="info">Premier scan du code <b>${e(code)}</b>. Choisis l’item : il sera reconnu tout seul la prochaine fois. <a href="https://www.google.com/search?q=${e(code)}" target="_blank" rel="noopener">Chercher ce code sur le web</a></p>` : ''}
+  feuille(code ? 'Quel est cet item ?' : 'Chercher un item', `${code ? `<p class="info">Premier scan du code <b>${e(code)}</b>. Vérifie que ce sont bien les chiffres de la boîte, puis choisis l’item : il sera reconnu tout seul la prochaine fois. <a href="https://www.google.com/search?q=${e(code)}" target="_blank" rel="noopener">Chercher ce code sur le web</a></p>` : ''}
     <input id="qp" type="search" placeholder="ETB, Dracaufeu, nom de la série" aria-label="Nom de l’item" autocomplete="off"><ul class="liste" id="res"></ul><div class="pile"><button class="b" id="alamain">Pas dans la liste : l’ajouter à la main</button></div>`);
   const voir = () => { const q = $('#qp').value, r = trouver(q); $('#res').innerHTML = r.map((p) => `<li><button data-pid="${p[0]}"><span class="vign">${dessin(p[3], p[4] || p[2] || p[1], 54)}</span><span><span class="nom">${e(p[2] || p[1])}</span><span class="petit">${e(p[2] ? p[1] : TYPES[p[3]])}</span></span><span class="droite"><b>${p[5] ? eur(p[5]) : 'Sans prix'}</b></span></button></li>`).join('') || (q.trim() ? `<li class="vide petit">${cat.produits.length ? 'Aucun résultat. Essaie le nom anglais, ou un seul mot.' : 'Le catalogue n’est pas encore chargé. Ajoute l’item à la main pour l’instant.'}</li>` : ''); };
   $('#qp').oninput = voir; $('#qp').focus();
@@ -489,6 +500,8 @@ function fusionner(d) {
   for (const x of d.lots ?? []) { const l = verifierLot(x); if (l && (!m.has(l.id) || (m.get(l.id).m ?? 1) < l.m)) m.set(l.id, l); }
   etat.lots = [...m.values()].filter((l) => !(sup[l.id] >= (l.m ?? 1))); etat.sup = sup;
   for (const [c, a] of Object.entries(d.codes ?? {})) if (codeValide(c, a) && !(c in etat.codes)) etat.codes[c] = typeof a === 'number' ? a : { nom: a.nom, type: a.type in TYPES ? a.type : 'autre' };
+  // L'item choisi sur la fiche la plus récente décide de ce que désigne son code-barres.
+  for (const l of [...etat.lots].sort((a, b) => (a.m ?? 1) - (b.m ?? 1))) if (l.code && l.pid) etat.codes[l.code] = l.pid;
   prendreCotes(d.cotes);
   memoriser();
 }
