@@ -22,7 +22,7 @@ const acces = (mode, f) => new Promise((ok, non) => { const t = base.transaction
 const lireKv = async (k) => (base ? acces('readonly', (s) => s.get(k)) : memoire.get(k));
 const ecrireKv = async (k, v) => (base ? acces('readwrite', (s) => (v === undefined ? s.delete(k) : s.put(v, k))) : void memoire.set(k, v));
 
-let etat = { v: 2, lots: [], codes: {} }, cat = { maj: null, produits: [] }, parId = new Map(), codesCommuns = {}, hist = new Map(), vue = 'coffre', filtre = { q: '', tri: 'valeur', statut: 'scelle' };
+let etat = { v: 2, lots: [], codes: {} }, cat = { maj: null, produits: [] }, parId = new Map(), codesCommuns = {}, hist = new Map(), vue = 'coffre', filtre = { q: '', tri: 'vendre', statut: 'scelle' };
 const photos = new Map();
 let session = null, refLots = new Map(); // session : { acces, rafraichir, exp, uid, pseudo }
 const cleEtat = () => (session ? 'etat:' + session.uid : 'etat'), sansM = (l) => JSON.stringify({ ...l, m: undefined });
@@ -128,7 +128,7 @@ function dessin(type, graine, h, holo) {
 }
 const visuel = (l, h, holo) => (photos.has(l.id) ? `<img src="${photos.get(l.id)}" alt="" ${h > 60 ? `width="76" height="${h}"` : ''}>` : dessin(l.type, l.serie || l.nom, h, holo));
 const grosPrix = (v) => (v >= 10000 ? eur0(v) : eur(Math.max(0, v)));
-let neuf = null; // dernier item rangé : il brille une fois dans la vitrine
+let toutVoir = false, neuf = null; // dernier item rangé : il brille une fois dans la vitrine
 
 function graphe(el, lu, pts, deux) {
   const dessiner = () => {
@@ -155,25 +155,34 @@ function ligne(g) {
   return `<li><button ${attrG(g)}><span class="vign">${visuel(l, 54)}</span><span><span class="nom">${e(l.nom)}</span><span class="petit"><b class="qte">×${g.qte}</b> ${eur(g.cout / g.qte)}${g.lots.length > 1 ? ' en moyenne' : ''}${l.langue && l.langue !== 'Français' ? ', ' + e(l.langue.toLowerCase()) : ''}</span>${g.lots.some(cibleAtteinte) ? `<span class="cible">Cible ${eur(l.cible)} atteinte</span>` : ''}</span><span class="droite"><b>${ouvert ? 'Ouvert' : g.connu ? eur(g.val) : 'Sans prix'}</b>${ouvert || !g.connu ? '' : `<span class="petit ${cls(d)}">${signe(d)}</span>`}</span></button></li>`;
 }
 const marque = (droite = '') => `<div class="marque"><img src="icones/icone-192.png" alt="">Scellix${droite ? `<span>${droite}</span>` : ''}</div>`;
-const petitNom = (l) => e(l.type === 'etb' ? `ETB ${l.nom.replace(/Coffret Dresseur.*?\(ETB\)|\bETB\b/g, '').trim()}` : TYPES[l.type]);
-function vitrine(groupes) {
-  const etages = [groupes.slice(0, 3)]; for (let i = 3; i < Math.min(groupes.length, 11); i += 4) etages.push(groupes.slice(i, i + 4));
-  return `<div class="meuble">${etages.map((t, n) => `<div class="etage">${t.map((g) => { const brille = g.lots.some((l) => l.id === neuf || cibleAtteinte(l)); return `<button ${attrG(g)} ${g.lots.some((l) => l.id === neuf) ? 'class="neuf"' : ''} aria-label="${e(g.tete.nom)}, quantité ${g.qte}">${visuel(g.tete, n ? 72 : 98, brille)}${g.qte > 1 ? `<b class="pastille">×${g.qte}</b>` : ''}</button>`; }).join('')}</div>${n ? '' : `<div class="noms">${t.map((g) => `<span>${petitNom(g.tete)}</span>`).join('')}</div>`}`).join('')}</div>`;
+const nomCourt = (l) => e(l.nom.replace(/Coffret Dresseur d[’']Élite \(ETB\)/i, 'ETB').replace(/Coffret Ultra-Premium \(UPC\)/i, 'UPC').replace(/Bundle de boosters/i, 'Bundle'));
+/* Classement « à vendre » : les prix cibles atteints d'abord, puis le gain par boîte, du plus fort au plus faible. */
+const gainBoite = (g) => (g.connu ? (g.val - g.cout) / g.qte : -Infinity), cibleG = (g) => g.lots.some(cibleAtteinte);
+const aVendre = (a, b) => cibleG(b) - cibleG(a) || gainBoite(b) - gainBoite(a) || b.val - a.val;
+const classement = () => grouper(enStock()).sort(aVendre), surPodium = (gs) => gs.filter((g) => gainBoite(g) > 0).slice(0, 3);
+// Sans cote française relevée ni prix saisi, la valeur d'un item français reste une approximation.
+const environ = (l) => (francais(l) && !(l.manuel > 0) && !coteFR(l) ? 'env. ' : '');
+const gainTxt = (v) => `${v > 0 ? '+' : ''}${eur0(v)}`;
+function podium(gs) {
+  return `<h2>À vendre en premier</h2><p>Gain par boîte, avant frais de vente</p><div class="podium">${gs.map((g, n) => `<button ${attrG(g)} class="m${n + 1}${g.lots.some((l) => l.id === neuf) ? ' neuf' : ''}" aria-label="Numéro ${n + 1} : ${e(g.tete.nom)}, gain ${gainTxt(gainBoite(g))} par boîte"><span class="boite">${visuel(g.tete, 84, cibleG(g))}${g.qte > 1 ? `<b class="pastille">×${g.qte}</b>` : ''}</span><span class="marche"><em>${n + 1}</em><b>${gainTxt(gainBoite(g))}</b><span class="n">${nomCourt(g.tete)}</span><span class="petit">vaut ${environ(g.tete)}${eur0(g.val / g.qte)}</span>${cibleG(g) ? '<span class="cible">Cible atteinte</span>' : ''}</span></button>`).join('')}</div>`;
+}
+function rang(g, n) {
+  const d = gainBoite(g), nv = g.lots.some((l) => l.id === neuf);
+  return `<li><button ${attrG(g)} class="rang${nv ? ' neuf' : ''}"><em>${n}</em><span class="vign">${visuel(g.tete, 54)}</span><span><span class="nom">${nomCourt(g.tete)}</span><span class="petit"><b class="qte">×${g.qte}</b> ${g.connu ? `vaut ${environ(g.tete)}${eur0(g.val / g.qte)}` : 'sans prix'}</span>${cibleG(g) ? '<span class="cible">Cible atteinte</span>' : ''}</span><span class="droite">${g.connu ? `<b class="${cls(d)}">${gainTxt(d)}</b><span class="petit">par boîte</span>` : ''}</span></button></li>`;
 }
 const VUES = {
   coffre() {
     if (!etat.lots.some((l) => l.statut === filtre.statut)) filtre.statut = 'scelle';
-    const b = bilan(), s = enStock();
-    if (!etat.lots.length) return `<div class="haut"><div class="etq">${marque()}<h1>Ta vitrine t’attend</h1><p>Scanne une boîte pour la poser sous les projecteurs.</p></div><div><div class="meuble"><div class="etage">${['etb', 'display', 'tin'].map((t, i) => `<span>${dessin(t, 'x' + i * 3, 98)}</span>`).join('')}</div></div></div></div>
+    const b = bilan(), s = enStock(), pod = surPodium(classement());
+    if (!etat.lots.length) return `<div class="haut"><div class="etq">${marque()}<h1>Ta vitrine t’attend</h1><p>Scanne une boîte pour la faire monter sur le podium.</p></div><div><div class="podium vide3">${['etb', 'display', 'tin'].map((t, i) => `<span class="m${i + 1}"><span class="boite">${dessin(t, 'x' + i * 3, 84)}</span><span class="marche"><em>${i + 1}</em></span></span>`).join('')}</div></div></div>
       <section class="vide"><button class="b fort" data-act="scan">Scanner un item</button><button class="b" data-act="chercher">Chercher par nom</button></section>`;
     return `<div class="haut"><div class="etq">${marque(`${b.n} pièce${b.n > 1 ? 's' : ''}`)}<h1 class="prix">${grosPrix(b.val)}</h1><p>Payé ${eur(b.c)}, soit <b>${signe(b.gain)}${pct(b.gain, b.c)}</b></p></div>
-      ${s.length ? `<div>${vitrine(grouper(s).sort((x, y) => y.lots.some((l) => l.id === neuf) - x.lots.some((l) => l.id === neuf) || y.val - x.val))}</div>` : ''}</div>
+      ${pod.length ? `<div>${podium(pod)}</div>` : ''}</div>
+      <section><div class="entete"><h2>Mes items</h2></div>${etat.lots.some((l) => l.statut !== 'scelle') ? `<div class="seg">${[['scelle', 'Scellés'], ['ouvert', 'Ouverts'], ['vendu', 'Vendus']].map(([k, n]) => [k, n, etat.lots.filter((l) => l.statut === k).reduce((t, l) => t + l.qte, 0)]).filter(([k, , q]) => q || k === 'scelle').map(([k, n, q]) => `<button data-statut="${k}" aria-pressed="${filtre.statut === k}">${n} ${q}</button>`).join('')}</div>` : ''}
+      <div class="filtres"><input id="q" type="search" placeholder="Chercher" aria-label="Chercher dans mes items" value="${e(filtre.q)}"><select id="tri" aria-label="Trier">${[['vendre', 'À vendre'], ['valeur', 'Valeur'], ['gain', 'Plus-value'], ['recent', 'Plus récents'], ['nom', 'Nom']].map(([k, n]) => `<option value="${k}" ${filtre.tri === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div><ul class="liste" id="items"></ul><div class="pile" id="suite" hidden><button class="b" data-act="toutvoir"></button></div></section>
       <section><div class="chiffres"><div><b>${eur0(b.depense)}</b><span class="petit">Dépensé au total</span></div><div><b class="${cls(b.gain)}">${b.gain > 0 ? '+' : ''}${eur0(b.gain)}</b><span class="petit">Plus-value en stock</span></div><div><b class="${cls(b.realise)}">${b.realise > 0 ? '+' : ''}${eur0(b.realise)}</b><span class="petit">Gagné à la vente</span></div></div>
       ${b.sansPrix ? `<p class="info">${b.sansPrix} item${b.sansPrix > 1 ? 's' : ''} sans prix connu, compté${b.sansPrix > 1 ? 's' : ''} au prix payé.</p>` : ''}</section>
-      ${s.some(cibleAtteinte) ? `<section><h2>Prix cible atteint</h2><ul class="liste">${grouper(s.filter(cibleAtteinte)).sort((x, y) => y.val - x.val).map(ligne).join('')}</ul></section>` : ''}
-      <section id="evo"><h2>Évolution</h2><svg class="graph" role="img" aria-label="Valeur de la collection dans le temps"></svg><p class="lu"></p><p class="petit">Trait bleu : valeur. Pointillés : prix payé.</p></section>
-      <section><div class="entete"><h2>Mes items</h2></div>${etat.lots.some((l) => l.statut !== 'scelle') ? `<div class="seg">${[['scelle', 'Scellés'], ['ouvert', 'Ouverts'], ['vendu', 'Vendus']].map(([k, n]) => [k, n, etat.lots.filter((l) => l.statut === k).reduce((t, l) => t + l.qte, 0)]).filter(([k, , q]) => q || k === 'scelle').map(([k, n, q]) => `<button data-statut="${k}" aria-pressed="${filtre.statut === k}">${n} ${q}</button>`).join('')}</div>` : ''}
-      <div class="filtres"><input id="q" type="search" placeholder="Chercher" aria-label="Chercher dans mes items" value="${e(filtre.q)}"><select id="tri" aria-label="Trier">${[['valeur', 'Valeur'], ['gain', 'Plus-value'], ['recent', 'Plus récents'], ['nom', 'Nom']].map(([k, n]) => `<option value="${k}" ${filtre.tri === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div><ul class="liste" id="items"></ul></section>`;
+      <section id="evo"><h2>Évolution</h2><svg class="graph" role="img" aria-label="Valeur de la collection dans le temps"></svg><p class="lu"></p><p class="petit">Trait bleu : valeur. Pointillés : prix payé.</p></section>`;
   },
   achats() {
     const l = [...etat.lots].sort((a, b) => b.date.localeCompare(a.date)), mois = new Map(), mag = new Map();
@@ -202,9 +211,12 @@ const VUES = {
 function listeItems() {
   const ul = $('#items'); if (!ul) return;
   const mots = sansAccent(filtre.q).split(/\s+/).filter(Boolean);
-  const tri = { valeur: (a, b) => b.val - a.val, gain: (a, b) => b.val - b.cout - (a.val - a.cout), recent: (a, b) => b.lots[0].date.localeCompare(a.lots[0].date), nom: (a, b) => a.tete.nom.localeCompare(b.tete.nom, 'fr') }[filtre.tri];
+  const tri = { vendre: aVendre, valeur: (a, b) => b.val - a.val, gain: (a, b) => b.val - b.cout - (a.val - a.cout), recent: (a, b) => b.lots[0].date.localeCompare(a.lots[0].date), nom: (a, b) => a.tete.nom.localeCompare(b.tete.nom, 'fr') }[filtre.tri];
   const r = grouper(etat.lots.filter((l) => l.statut === filtre.statut)).filter((g) => mots.every((m) => sansAccent(`${g.tete.nom} ${g.tete.serie ?? ''} ${TYPES[g.tete.type]} ${g.lots.map((l) => l.magasin ?? '').join(' ')}`).includes(m))).sort(tri);
-  ul.innerHTML = r.map(ligne).join('') || '<li class="vide petit">Aucun item ici.</li>';
+  const classe = filtre.tri === 'vendre' && filtre.statut === 'scelle', places = new Map(classe ? classement().map((g, n) => [cleGroupe(g.tete), n + 1]) : []);
+  const reste = classe && !mots.length ? r.slice(surPodium(r).length) : r, iNeuf = neuf ? reste.findIndex((g) => g.lots.some((l) => l.id === neuf)) : -1, max = toutVoir || mots.length ? Infinity : Math.max(5, iNeuf + 1), bout = reste.length - max > 1 ? reste.slice(0, max) : reste;
+  ul.innerHTML = bout.map((g) => (classe ? rang(g, places.get(cleGroupe(g.tete))) : ligne(g))).join('') || (classe && r.length ? '<li class="petit" style="padding-top:12px">Tous tes items sont sur le podium.</li>' : '<li class="vide petit">Aucun item ici.</li>');
+  const z = $('#suite'); z.hidden = bout.length === reste.length; $('button', z).textContent = `Voir les ${reste.length - bout.length} autres`;
 }
 function afficher(v = vue, haut = v !== vue) {
   estim = null;
@@ -600,7 +612,7 @@ function supprimerCompte() {
 }
 
 /* ---------- événements ---------- */
-const ACT = { tour, fermerMoment: () => mom.close(), inscription: () => connexion(true), connexion: () => connexion(false), deconnexion, motdepasse, supprimerCompte,  scan, chercher: () => chercher(), fermer: () => dlg.close(), sauvegarder, csv };
+const ACT = { toutvoir() { toutVoir = true; const n = $$('#items li').length; listeItems(); $$('#items button')[n]?.focus({ preventScroll: true }); }, tour, fermerMoment: () => mom.close(), inscription: () => connexion(true), connexion: () => connexion(false), deconnexion, motdepasse, supprimerCompte,  scan, chercher: () => chercher(), fermer: () => dlg.close(), sauvegarder, csv };
 document.addEventListener('click', (ev) => {
   const b = ev.target.closest('button'); if (!b) return;
   if (b.id === 'ajouter') scan(); else if (b.dataset.vue) afficher(b.dataset.vue, true); else if (b.dataset.act) ACT[b.dataset.act](); else if (b.dataset.groupe) groupe(b.dataset.groupe); else if (b.dataset.lot) detail(b.dataset.lot);
