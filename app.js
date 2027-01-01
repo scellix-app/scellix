@@ -176,6 +176,13 @@ function rang(g, n) {
   const d = gainBoite(g), nv = g.lots.some((l) => l.id === neuf);
   return `<li><button ${attrG(g)} class="rang${nv ? ' neuf' : ''}"><em>${n}</em><span class="vign">${visuel(g.tete, 54)}</span><span><span class="nom">${nomCourt(g.tete)}</span><span class="petit"><b class="qte">×${g.qte}</b> ${g.connu ? `vaut ${environ(g.tete)}${eur0(g.val / g.qte)}` : 'sans prix'}</span>${cibleG(g) ? '<span class="cible">Cible atteinte</span>' : ''}</span><span class="droite">${g.connu ? `<b class="${cls(d)}">${gainTxt(d)}</b><span class="petit">par boîte</span>` : ''}</span></button></li>`;
 }
+// Un compte est nécessaire pour entrer. Une session expirée ou un téléphone hors ligne laisse l'accès à la collection déjà ouverte.
+const ferme = () => !!S && !session && !cat.demo;
+function accueil() {
+  const nb = etat.lots.reduce((t, l) => t + l.qte, 0);
+  return `<div class="haut"><div class="etq">${marque()}<h1>Ta collection scellée, au juste prix</h1><p>Scanne tes boîtes, suis leur valeur et vois lesquelles vendre.</p></div><div><div class="podium vide3">${['etb', 'display', 'tin'].map((t, i) => `<span class="m${i + 1}"><span class="boite">${dessin(t, 'x' + i * 3, 84)}</span><span class="marche"><em>${i + 1}</em></span></span>`).join('')}</div></div></div>
+    <section class="vide">${nb ? `<p class="info">${nb > 1 ? `Tes ${nb} items sont toujours là` : 'Ton item est toujours là'}. Crée ton compte pour ${nb > 1 ? 'les' : 'le'} retrouver.</p>` : ''}<button class="b fort" data-act="inscription">Créer mon compte</button><button class="b" data-act="connexion">J’ai déjà un compte</button><p class="petit">Gratuit. Un identifiant et un mot de passe suffisent, sans adresse e-mail.</p>${nb ? '<button class="lien" data-act="sauvegarder">Télécharger mes items sans créer de compte</button>' : ''}</section>`;
+}
 const VUES = {
   coffre() {
     if (!etat.lots.some((l) => l.statut === filtre.statut)) filtre.statut = 'scelle';
@@ -227,6 +234,7 @@ function listeItems() {
 }
 function afficher(v = vue, haut = v !== vue) {
   estim = null;
+  document.body.classList.toggle('ferme', ferme()); if (ferme()) { vue = 'coffre'; $('#vue').innerHTML = accueil(); if (haut) scrollTo(0, 0); return; }
   vue = v; $('#vue').innerHTML = VUES[v]();
   $$('nav [data-vue]').forEach((b) => (b.dataset.vue === v ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
   if (v === 'coffre' && etat.lots.length) {
@@ -422,7 +430,7 @@ function moment(l, { titre, prix, sous, gauche, droite, boutons }) {
 }
 // Prix cible : plein écran une seule fois par cible, puis l'item reste holo dans la vitrine.
 function guetterCibles() {
-  if (dlg.open || mom.open) return; etat.vus ??= {}; let change = false; const neufs = [];
+  if (ferme() || dlg.open || mom.open) return; etat.vus ??= {}; let change = false; const neufs = [];
   const cles = new Set(); for (const l of enStock()) { const c = cleGroupe(l); if (!cibleAtteinte(l)) continue; cles.add(c); if (etat.vus[c] !== l.cible) { etat.vus[c] = l.cible; neufs.push(l); change = true; } }
   for (const c of Object.keys(etat.vus)) if (!cles.has(c)) { delete etat.vus[c]; change = true; }
   if (change) sauver(); if (!neufs.length) return; const l = neufs[0], v = valeurU(l), autres = neufs.length - 1;
@@ -578,7 +586,7 @@ const enBlob = (b64) => new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt
 async function garderPartage(pid, f, m, b) { partages.set(pid, { f, m, url: URL.createObjectURL(b) }); vusPhotos.set(pid, Date.now()); await ecrireKv('part:' + pid, { f, m, b }).catch(() => {}); }
 async function oublierPartage(pid) { partages.delete(pid); await ecrireKv('part:' + pid, undefined).catch(() => {}); }
 async function chargerPhotos(pids) {
-  const voulus = [...new Set(pids)].filter((p) => p > 0 && !(Date.now() - (vusPhotos.get(p) ?? 0) < 6e5)).slice(0, 200); if (!S || !voulus.length) return false;
+  if (!session) return false; const voulus = [...new Set(pids)].filter((p) => p > 0 && !(Date.now() - (vusPhotos.get(p) ?? 0) < 6e5)).slice(0, 200); if (!S || !voulus.length) return false;
   let change = false; const qui = session?.uid;
   try {
     const j = session && !session.expiree ? await jeton() : undefined, r = new Map((await api('/rest/v1/rpc/lire_photos', { methode: 'POST', jeton: j, corps: { pids: voulus } })).map((x) => [x.i, x])), file = [];
@@ -626,7 +634,7 @@ async function mesPhotos() {
 function trierPhotos(file) {
   let i = 0, n = 0; const suivant = () => {
     if (i >= file.length) { dlg.close(); return toast(n ? `${n} photo${n > 1 ? 's' : ''} partagée${n > 1 ? 's' : ''}.` : 'Aucune photo partagée.'); }
-    const l = file[i]; feuille(`Photo ${i + 1} sur ${file.length}`, `<img class="grande" src="${photos.get(l.id)}" alt="Ma photo"><p style="margin-top:12px"><b>${e(l.nom)}</b></p><p class="petit">Si tu la partages, tous ceux qui ouvrent Scellix pourront la voir. Vérifie qu’on ne voit rien de personnel autour de la boîte.</p><div class="pile"><button class="b fort" id="oui">Partager</button><button class="b" id="non">Garder pour moi</button></div>`);
+    const l = file[i]; feuille(`Photo ${i + 1} sur ${file.length}`, `<img class="grande" src="${photos.get(l.id)}" alt="Ma photo"><p style="margin-top:12px"><b>${e(l.nom)}</b></p><p class="petit">Si tu la partages, tous ceux qui ont un compte Scellix pourront la voir. Vérifie qu’on ne voit rien de personnel autour de la boîte.</p><div class="pile"><button class="b fort" id="oui">Partager</button><button class="b" id="non">Garder pour moi</button></div>`);
     $('#oui').onclick = async () => { const b = $('#oui'), titre = $('.tete'); b.disabled = $('#non').disabled = true; b.textContent = 'Envoi…'; try { await partagerPhoto(l); n++; i++; if ($('.tete') === titre && dlg.open) suivant(); } catch { b.disabled = $('#non').disabled = false; b.textContent = 'Partager'; toast('L’envoi a échoué. Réessaie.'); } };
     $('#non').onclick = async () => { const a = new Set(await lireKv('photosNon').catch(() => null) ?? []); a.add(l.pid); await ecrireKv('photosNon', [...a]).catch(() => {}); i++; suivant(); };
   };
@@ -673,7 +681,7 @@ function connexion(creer) {
   });
 }
 async function deconnexion() {
-  const ok = await synchro(), j = session && !session.expiree ? session.acces : null; const partir = async () => { clearTimeout(attente); if (j) api('/auth/v1/logout?scope=local', { methode: 'POST', jeton: j }).catch(() => {}); session = null; await ecrireKv('session', undefined); await chargerEtat(); await chargerHist(); afficher('reglages', true); toast('Déconnecté.'); };
+  const ok = await synchro(), j = session && !session.expiree ? session.acces : null; const partir = async () => { clearTimeout(attente); if (j) api('/auth/v1/logout?scope=local', { methode: 'POST', jeton: j }).catch(() => {}); session = null; await ecrireKv('session', undefined); await chargerEtat(); await chargerHist(); afficher('coffre', true); toast('Déconnecté.'); };
   if (ok) return partir(); toast('Les derniers changements ne sont pas synchronisés.', 'Quitter quand même', partir);
 }
 function motdepasse() {
@@ -684,9 +692,9 @@ function motdepasse() {
   });
 }
 function supprimerCompte() {
-  formulaire('Supprimer le compte', `<p class="large">Ton compte, la collection enregistrée en ligne et tes photos partagées seront effacés définitivement. Ta collection restera sur ce téléphone.</p>${champMdp('c-old', 'Mot de passe', 'current-password')}`, 'Supprimer définitivement', async () => {
+  formulaire('Supprimer le compte', `<p class="large">Ton compte, la collection enregistrée en ligne et tes photos partagées seront effacés définitivement. Sans compte, tu n’auras plus accès à l’appli : télécharge d’abord une sauvegarde si tu veux garder ta collection.</p>${champMdp('c-old', 'Mot de passe', 'current-password')}`, 'Supprimer définitivement', async () => {
     const d = await seConnecter(session.pseudo, $('#c-old').value), cle = cleEtat(); await api('/rest/v1/rpc/supprimer_mon_compte', { methode: 'POST', jeton: d.access_token, corps: {} });
-    clearTimeout(attente); const garde = { ...etat, envoyes: {}, cotesEnvoyees: {}, sup: {} }, inv = await lireKv('etat'); session = null; await ecrireKv('session', undefined); etat = garde; if (inv?.lots?.length) fusionner(inv); await ranger(); await ecrireKv(cle, undefined); await chargerEtat(); dlg.close(); afficher('reglages', true); toast('Compte supprimé.');
+    clearTimeout(attente); const garde = { ...etat, envoyes: {}, cotesEnvoyees: {}, sup: {} }, inv = await lireKv('etat'); session = null; await ecrireKv('session', undefined); etat = garde; if (inv?.lots?.length) fusionner(inv); await ranger(); await ecrireKv(cle, undefined); await chargerEtat(); dlg.close(); afficher('coffre', true); toast('Compte supprimé.');
   }, 'danger');
 }
 

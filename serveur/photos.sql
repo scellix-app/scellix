@@ -60,5 +60,5 @@ begin
   insert into public.photos_signalements (photo, user_id) select p.id, auth.uid() from public.photos_items p where p.id = f and p.user_id <> auth.uid() on conflict do nothing;
 end $$;
 revoke all on function public.partager_photo(integer, text), public.retirer_photo(integer), public.lire_photos(integer[]), public.lire_photo(uuid), public.mes_photos(), public.signaler_photo(uuid) from public, anon, authenticated;
-grant execute on function public.lire_photos(integer[]), public.lire_photo(uuid) to anon, authenticated;
+grant execute on function public.lire_photos(integer[]), public.lire_photo(uuid) to authenticated;
 grant execute on function public.partager_photo(integer, text), public.retirer_photo(integer), public.mes_photos(), public.signaler_photo(uuid) to authenticated;
