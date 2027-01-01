@@ -99,3 +99,5 @@ end $$;
 -- Schéma « prive » : jamais exposé. Le détail est dans les migrations du projet (cotes_automatiques_valo, cotes_valo_quotidiennes).
 -- Tables : reglages (clé interne), valo_liens (item Cardmarket -> produit Valo), valo_prix, valo_produits, valo_essais, valo_journal.
 -- public.lire_cotes(apres) renvoie pour chaque item la cote la plus récente : s = 'm' (relevée par les membres) ou 'v' (automatique).
+
+-- public.lire_ventes(apres) : médiane des ventes eBay en français sur 30 jours (dès 3 ventes), tirée du relevé quotidien ValoTCG.

@@ -41,12 +41,14 @@ async function ranger() { try { await ecrireKv(cleEtat(), etat); } catch { toast
 const P = (id) => { const p = parId.get(id); return p && { id: p[0], en: p[1], nom: p[2] || p[1], type: p[3], serie: p[4], prix: p[5], bas: p[6], tendance: p[7] }; };
 // Valeur d'un item français, dans l'ordre : valeur forcée, ajustement de la fiche, cote FR relevée, réglage général, estimation d'après les cotes FR connues.
 const francais = (l) => (l.langue || 'Français') === 'Français';
-let cotesCommunes = {}, estim = null;
+let cotesCommunes = {}, ventesCommunes = {}, estim = null;
 function coteDe(pid) {
   const a = etat.cotes?.[pid]; let b = cotesCommunes[pid]; const m = P(pid)?.prix; if (b && m && (b.p < m * 0.3 || b.p > m * 4)) b = null;
   return a && b ? (b.d > a.d ? b : a) : a ?? b ?? null;
 }
 const coteFR = (l) => (l.pid && francais(l) ? coteDe(l.pid) : null);
+// Médiane des ventes françaises sur 30 jours : c'est elle qui donne la valeur, dès 3 ventes.
+function venteFR(l) { const v = l.pid && francais(l) ? ventesCommunes[l.pid] : null, m = v && P(l.pid)?.prix; return !v || ageJours(v.d) > 35 || (m && (v.p < m * 0.3 || v.p > m * 4)) ? null : v; }
 // Moyenne des 7 derniers jours au plus : rien de plus ancien ne pèse sur la valeur ni sur la tendance.
 const decaler = (d, n) => { const x = new Date(d + 'T12:00'); x.setDate(x.getDate() + n); return jour(x); };
 function lisse(pid, d) { if (!hist.get(pid)?.length) return null; let t = 0, n = 0; for (let k = 0; k < 7; k++) { const v = prixAu(pid, decaler(d, -k)); if (v != null) { t += v; n++; } } return n ? t / n : null; }
@@ -60,11 +62,11 @@ function estimation(type) {
 const ajustDe = (l) => l.ajust ?? (francais(l) && l.pid ? estimation(l.type) : 0);
 const corrige = (l, v) => (v == null ? null : v * (1 + ajustDe(l) / 100));
 const pctTxt = (v) => `${v > 0 ? '+' : ''}${String(v).replace('.', ',')} %`;
-function valeurAu(l, d, marche) { if (l.manuel > 0) return l.manuel; const c = l.ajust == null ? coteFR(l) : null; return c ? (marche == null && d !== jour() ? null : suivre(l.pid, c, d)) : corrige(l, marche); }
+function valeurAu(l, d, marche) { if (l.manuel > 0) return l.manuel; const m = l.ajust == null ? venteFR(l) : null; if (m) return d === jour() ? m.p : marche == null ? null : suivre(l.pid, m, d); const c = l.ajust == null ? coteFR(l) : null; return c ? (marche == null && d !== jour() ? null : suivre(l.pid, c, d)) : corrige(l, marche); }
 const valeurU = (l) => valeurAu(l, jour(), lisse(l.pid, jour()) ?? P(l.pid)?.prix ?? null);
-const origine = (l) => { const c = l.ajust == null ? coteFR(l) : null, a = ajustDe(l); return l.manuel > 0 ? 'Valeur saisie par toi' : c ? `Cote FR relevée le ${dateFr(c.d, { day: 'numeric', month: 'short' })}` : !P(l.pid)?.prix ? '' : l.ajust != null ? `Cardmarket ajusté de ${pctTxt(l.ajust)}` : a ? `Cote FR estimée (${pctTxt(a)})` : 'Cardmarket, moyenne 7 jours, toutes langues'; };
+const origine = (l) => { const c = l.ajust == null ? coteFR(l) : null, a = ajustDe(l); return l.manuel > 0 ? 'Valeur saisie par toi' : l.ajust == null && venteFR(l) ? 'Médiane des ventes en français, 30 jours' : c ? `Cote FR relevée le ${dateFr(c.d, { day: 'numeric', month: 'short' })}` : !P(l.pid)?.prix ? '' : l.ajust != null ? `Cardmarket ajusté de ${pctTxt(l.ajust)}` : a ? `Cote FR estimée (${pctTxt(a)})` : 'Cardmarket, moyenne 7 jours, toutes langues'; };
 const ageJours = (d) => Math.round((new Date(jour() + 'T12:00') - new Date(d + 'T12:00')) / 864e5);
-function aRelever(l) { if (!l.pid || !francais(l) || l.manuel > 0 || l.ajust != null) return false; const c = coteFR(l); if (!c || ageJours(c.d) > 14) return true; const a = lisse(l.pid, jour()), b = lisse(l.pid, c.d); return !!(a && b && Math.abs(a / b - 1) > 0.2); }
+function aRelever(l) { if (!l.pid || !francais(l) || l.manuel > 0 || l.ajust != null || venteFR(l)) return false; const c = coteFR(l); if (!c || ageJours(c.d) > 14) return true; const a = lisse(l.pid, jour()), b = lisse(l.pid, c.d); return !!(a && b && Math.abs(a / b - 1) > 0.2); }
 const cout = (l) => l.prix * l.qte;
 const valeur = (l) => { const v = valeurU(l); return v == null ? null : v * l.qte; };
 // Même article = même produit (ou même nom et type si ajouté à la main), même langue, même statut. Les achats restent séparés en mémoire.
@@ -161,7 +163,7 @@ const gainBoite = (g) => (g.connu ? (g.val - g.cout) / g.qte : -Infinity), cible
 const aVendre = (a, b) => cibleG(b) - cibleG(a) || gainBoite(b) - gainBoite(a) || b.val - a.val;
 const classement = () => grouper(enStock()).sort(aVendre), surPodium = (gs) => gs.filter((g) => gainBoite(g) > 0).slice(0, 3);
 // Sans cote française relevée ni prix saisi, la valeur d'un item français reste une approximation.
-const environ = (l) => (francais(l) && !(l.manuel > 0) && !coteFR(l) ? 'env. ' : '');
+const environ = (l) => (francais(l) && !(l.manuel > 0) && !coteFR(l) && !venteFR(l) ? 'env. ' : '');
 const gainTxt = (v) => `${v > 0 ? '+' : ''}${eur0(v)}`;
 function podium(gs) {
   const etoile = (x, y, t) => `<path d="M${x} ${y - t}l${t * .25} ${t * .75} ${t * .75} ${t * .25}-${t * .75} ${t * .25}-${t * .25} ${t * .75}-${t * .25}-${t * .75}-${t * .75}-${t * .25} ${t * .75}-${t * .25}z"/>`;
@@ -202,7 +204,7 @@ const VUES = {
       ${blocCompte()}
       <section><h2>Prix</h2><p>${cat.maj ? `Prix du ${dateFr(cat.maj)}, ${nc} cote${nc > 1 ? 's' : ''} française${nc > 1 ? 's' : ''} connue${nc > 1 ? 's' : ''}.` : 'Les prix ne sont pas encore chargés.'}</p>${age > 3 ? '<p class="info">Les prix n’ont pas été mis à jour depuis plusieurs jours : le relevé automatique est peut-être arrêté.</p>' : ''}
       ${n ? `<div class="pile"><button class="b" data-act="tour">Compléter ${n} cote${n > 1 ? 's' : ''} manquante${n > 1 ? 's' : ''}</button></div>` : ''}
-      <details style="margin-top:14px"><summary>D’où viennent les prix ?</summary><div class="petit"><p>Pour tes items français : l’offre en français la moins chère sur Cardmarket, relevée automatiquement (Data: ValoTCG) ou par un utilisateur. S’il n’y en a pas, c’est la cote Cardmarket toutes langues, corrigée seulement si au moins 3 boîtes du même type ont une cote française.</p><p style="margin-top:8px">La cote Cardmarket est la moyenne des 7 derniers jours au plus. Aucun de ces prix n’est une garantie de revente.</p></div></details></section>
+      <details style="margin-top:14px"><summary>D’où viennent les prix ?</summary><div class="petit"><p>Pour tes items français : la médiane des ventes eBay en français des 30 derniers jours, dès 3 ventes. Sinon, l’offre en français la moins chère sur Cardmarket, relevée automatiquement (Data: ValoTCG) ou par un utilisateur. S’il n’y en a pas, c’est la cote Cardmarket toutes langues, corrigée seulement si au moins 3 boîtes du même type ont une cote française.</p><p style="margin-top:8px">La cote Cardmarket est la moyenne des 7 derniers jours au plus. Aucun de ces prix n’est une garantie de revente.</p></div></details></section>
       <section><h2>Mes données</h2><p>${session ? 'Ta collection est enregistrée dans ton compte, sauf les photos, qui restent sur ce téléphone.' : 'Ta collection est enregistrée seulement sur ce téléphone.'}</p>
       <details style="margin-top:14px"><summary>Sauvegarde et export</summary><div class="pile"><button class="b" data-act="sauvegarder">Télécharger une sauvegarde</button><label class="b">Restaurer une sauvegarde<input type="file" id="restaurer" accept=".json,application/json"></label><button class="b" data-act="csv">Exporter pour un tableur</button></div></details>
       ${S ? `<details><summary>Ce qui est partagé</summary><p class="petit" style="padding-bottom:16px">${session ? 'Les codes-barres que tu associes et les cotes françaises que tu saisis servent à tous les utilisateurs.' : 'Avec un compte, les codes-barres que tu associes servent à tous les utilisateurs.'} Jamais tes prix d’achat, ta collection ni ton identifiant.</p></details>` : ''}</section>
@@ -325,7 +327,7 @@ function fiche(l, reconnu) {
   brouillon = { ...l }; const p = P(l.pid), magasins = [...new Set(etat.lots.map((x) => x.magasin).filter(Boolean))];
   const ch = (id, n, v, o = '') => `<label>${n}<input id="${id}" value="${e(v ?? '')}" autocomplete="off" ${o}></label>`, dec = (v) => (v == null ? '' : String(v).replace('.', ','));
   feuille(l.id ? 'Modifier' : reconnu ? 'Reconnu !' : 'Nouvel achat', `<form id="fiche" novalidate>${nDeja ? `<p class="info" style="margin-top:0">Tu en as déjà <b>${nDeja}</b>. Cet achat s’ajoutera aux autres.</p>` : ''}
-    ${p ? `<div class="fichehaut" style="margin-bottom:16px"><span>${dessin(l.type, l.serie || l.nom, 84)}</span><div><b>${e(l.nom)}</b><p class="petit">${coteFR(l) ? `Cote FR : ${eur(coteFR(l).p)}` : p.prix ? `Cardmarket, toutes langues : ${eur(p.prix)}` : 'Pas encore de prix de marché'}</p><button type="button" id="changer" style="background:none;border:0;padding:0;text-decoration:underline;color:var(--accent)">Ce n’est pas le bon item</button></div></div>` : ''}
+    ${p ? `<div class="fichehaut" style="margin-bottom:16px"><span>${dessin(l.type, l.serie || l.nom, 84)}</span><div><b>${e(l.nom)}</b><p class="petit">${venteFR(l) ? `Vendu en général : ${eur(venteFR(l).p)}` : coteFR(l) ? `Cote FR : ${eur(coteFR(l).p)}` : p.prix ? `Cardmarket, toutes langues : ${eur(p.prix)}` : 'Pas encore de prix de marché'}</p><button type="button" id="changer" style="background:none;border:0;padding:0;text-decoration:underline;color:var(--accent)">Ce n’est pas le bon item</button></div></div>` : ''}
     <div class="grille">${p ? '' : `<div class="large">${ch('f-nom', 'Nom de l’item', l.nom, 'required')}</div><label class="large">Type<select id="f-type">${Object.entries(TYPES).map(([k, n]) => `<option value="${k}" ${k === l.type ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`}
     ${ch('f-prix', 'Prix payé l’unité', dec(l.prix), 'inputmode="decimal" placeholder="54,99"')}${ch('f-qte', 'Quantité', l.qte ?? 1, 'inputmode="numeric"')}
     ${ch('f-date', 'Date d’achat', l.date ?? jour(), 'type="date"')}${ch('f-mag', 'Magasin', l.magasin, 'list="mags"')}<datalist id="mags">${magasins.map((m) => `<option value="${e(m)}">`).join('')}</datalist>
@@ -378,6 +380,8 @@ const blocCote = (l, ouvert) => {
   const titre = c ? `Cote FR : ${eur(c.p)}` : est ? `Cote FR estimée : ${eur(est)}` : 'Pas encore de cote française';
   const texte = c ? `Offre en français la moins chère, relevée ${j > 0 ? `il y a ${j} jour${j > 1 ? 's' : ''}` : 'aujourd’hui'}${c.s === 'v' ? '. Data: ValoTCG' : ''}`
     : est ? `Pas encore d’offre française relevée. Calcul : ${eur(marche)} toutes langues, ${pctTxt(pct)} d’après les boîtes du même type.` : 'Ouvre Cardmarket, regarde le prix « De », et tape-le ici.';
+  const m = venteFR(l), k = m && c ? c.p / m.p : 1;
+  if (m) return `<div class="info cote"><div class="deux"><div><span>Vendu en général</span><b>${eur(m.p)}</b><span class="petit">Médiane de ${m.n} ventes eBay en français, 30 jours</span></div><div><span>Pour vendre vite</span><b>${c ? eur(c.p) : '?'}</b><span class="petit">${c ? `Offre en français la moins chère, ${j > 0 ? `il y a ${j} jour${j > 1 ? 's' : ''}` : 'aujourd’hui'}` : 'Pas encore d’offre française relevée'}</span></div></div>${k > 1.05 ? '<p class="signal">L’offre la moins chère dépasse les ventes récentes : le prix monte peut-être.</p>' : k < .8 ? '<p class="signal">Une offre est nettement sous les ventes récentes : un vendeur brade, ou le prix baisse.</p>' : ''}<p class="petit">Data: ValoTCG</p>${ouvert ? saisie : `<details><summary>Corriger l’offre la moins chère</summary><div>${saisie}</div></details>`}</div>`;
   return `<div class="info cote"><b>${titre}</b><p class="petit">${texte}</p>${(c || est) && !ouvert ? `<details><summary>Vérifier ou corriger</summary><div>${saisie}</div></details>` : saisie}</div>`;
 };
 function noterCote(l, v) {
@@ -441,7 +445,7 @@ function detail(id) {
   feuille(l.nom, `<div class="fichehaut"><span>${photos.has(l.id) ? `<img src="${photos.get(l.id)}" alt="Ma photo">` : dessin(l.type, l.serie || l.nom, 112)}</span><div>${l.statut === 'ouvert' ? '<p class="prix">Ouvert</p>' : `<p class="prix">${v == null ? 'Sans prix' : eur(v)}</p>${g == null ? '' : `<b class="${cls(g)}">${signe(g)}${pct(g, cout(l))}</b>`}<p class="petit">${l.statut === 'vendu' ? `Vendu le ${dateFr(l.venteDate)}` : e(origine(l))}</p>`}</div></div>
     ${h.length > 1 ? '<h3 style="margin-top:20px">Prix du marché à l’unité</h3><svg class="graph" role="img" aria-label="Prix du marché dans le temps"></svg><p class="lu"></p>' : ''}
     ${l.statut === 'scelle' ? blocCote(l) : ''}
-    <dl>${r('Payé', `${l.qte} × ${eur(l.prix)}`)}${r('Acheté le', dateFr(l.date))}${r('Magasin', e(l.magasin))}${r('Langue', e(l.langue))}${r('Type', TYPES[l.type])}${r('Série', e(l.serie))}${p?.prix ? r('Cardmarket du jour, toutes langues', eur(p.prix)) : ''}${p?.bas > (p?.prix ?? 0) * 0.5 ? r('Offre la plus basse', eur(p.bas)) : ''}${(() => { const t = tendance7(l.pid); return t && t.j ? r(`Tendance ${t.j} jour${t.j > 1 ? 's' : ''}`, `<span class="${cls(t.v)}">${t.v > 0 ? '+' : ''}${t.v.toFixed(1).replace('.', ',')} %</span>`) : ''; })()}${l.statut === 'scelle' && l.cible > 0 ? r('Prix cible', `${eur(l.cible)}${cibleAtteinte(l) ? ' (atteint)' : ''}`) : ''}${l.venteBrut != null ? r('Prix de vente', `${l.qte} × ${eur(l.venteBrut)}`) + r('Port et frais', eur(l.frais || 0)) : ''}${r('Code-barres', e(l.code))}${r('Note', e(l.note))}</dl>
+    <dl>${r('Payé', `${l.qte} × ${eur(l.prix)}`)}${r('Acheté le', dateFr(l.date))}${r('Magasin', e(l.magasin))}${r('Langue', e(l.langue))}${r('Type', TYPES[l.type])}${r('Série', e(l.serie))}${p?.prix ? r('Cardmarket du jour, toutes langues', eur(p.prix)) : ''}${p?.bas > (p?.prix ?? 0) * 0.5 ? r('Offre la plus basse, toutes langues', eur(p.bas)) : ''}${(() => { const t = tendance7(l.pid); return t && t.j ? r(`Tendance ${t.j} jour${t.j > 1 ? 's' : ''}`, `<span class="${cls(t.v)}">${t.v > 0 ? '+' : ''}${t.v.toFixed(1).replace('.', ',')} %</span>`) : ''; })()}${l.statut === 'scelle' && l.cible > 0 ? r('Prix cible', `${eur(l.cible)}${cibleAtteinte(l) ? ' (atteint)' : ''}`) : ''}${l.venteBrut != null ? r('Prix de vente', `${l.qte} × ${eur(l.venteBrut)}`) + r('Port et frais', eur(l.frais || 0)) : ''}${r('Code-barres', e(l.code))}${r('Note', e(l.note))}</dl>
     <div class="pile">${l.statut === 'scelle' ? '<div class="duo"><button class="b fort" id="vendre">Vendre</button><button class="b" id="ouvrir">Je l’ai ouvert</button></div>' + boutonEbay(l) : '<button class="b" id="remettre">Remettre en scellé</button>'}<div class="duo"><button class="b" id="modifier">Modifier</button><button class="b" id="encore">Ajouter un achat</button></div>${l.pid && !francais(l) ? `<a class="b" target="_blank" rel="noopener" href="${lienCM(l)}">Voir sur Cardmarket</a>` : ''}<button class="b sobre danger" id="supprimer">Supprimer</button></div>`);
   if (h.length > 1) graphe($('.graph', corps), $('.lu', corps), h, false);
   brancherCote(l, () => detail(id));
@@ -556,7 +560,10 @@ async function envoyerCotes(qui) {
   await ranger();
 }
 async function chargerCotes() {
-  if (!S) return; try { const tous = {}; let apres = 0; for (let k = 0; k < 10; k++) { const r = await api('/rest/v1/rpc/lire_cotes', { methode: 'POST', corps: { apres } }); for (const { i, p, d, s } of r) if (Number.isInteger(i) && coteValide({ p: +p, d })) tous[i] = { p: +p, d, s: s === 'v' ? 'v' : 'm' }; if (r.length < 1000) break; apres = r.at(-1).i; } cotesCommunes = tous; await ecrireKv('cotesCommunes', tous); if (!dlg.open && !mom.open) { afficher(); guetterCibles(); } } catch { /* la copie locale suffit */ }
+  if (!S) return; await chargerVentes(); try { const tous = {}; let apres = 0; for (let k = 0; k < 10; k++) { const r = await api('/rest/v1/rpc/lire_cotes', { methode: 'POST', corps: { apres } }); for (const { i, p, d, s } of r) if (Number.isInteger(i) && coteValide({ p: +p, d })) tous[i] = { p: +p, d, s: s === 'v' ? 'v' : 'm' }; if (r.length < 1000) break; apres = r.at(-1).i; } cotesCommunes = tous; await ecrireKv('cotesCommunes', tous); if (!dlg.open && !mom.open) { afficher(); guetterCibles(); } } catch { /* la copie locale suffit */ }
+}
+async function chargerVentes() {
+  if (!S) return; try { const tous = {}; let apres = 0; for (let k = 0; k < 10; k++) { const r = await api('/rest/v1/rpc/lire_ventes', { methode: 'POST', corps: { apres } }); for (const { i, p, n, d } of r) if (Number.isInteger(i) && Number.isInteger(n) && n >= 3 && coteValide({ p: +p, d })) tous[i] = { p: +p, n, d }; if (r.length < 1000) break; apres = r.at(-1).i; } ventesCommunes = tous; await ecrireKv('ventesCommunes', tous); } catch { /* la copie locale suffit */ }
 }
 const lireCodes = (corps, delai) => api('/rest/v1/rpc/lire_codes', { methode: 'POST', corps, delai });
 async function chargerCodes() {
@@ -631,6 +638,7 @@ document.addEventListener('change', async (ev) => {
 async function catalogue() {
   const get = async (u) => { const r = await fetch(u); if (!r.ok) throw 0; return r.json(); };
   try { cat = await get('data/catalogue.json'); parId = new Map(cat.produits.map((p) => [p[0], p])); index = null; } catch { toast('Prix indisponibles : vérifie ta connexion.'); }
+  ventesCommunes = await lireKv('ventesCommunes').catch(() => null) ?? {};
   cotesCommunes = await lireKv('cotesCommunes').catch(() => null) ?? {};
   try { codesCommuns = { ...await get('data/codes.json'), ...(await lireKv('codesCommuns').catch(() => null) ?? {}) }; } catch { /* facultatif */ }
 }
