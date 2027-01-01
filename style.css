@@ -81,3 +81,5 @@ a{color:inherit}section>h2{margin-bottom:6px}
 .qte{color:var(--texte);margin-right:4px}
 .cible{display:inline-block;background:var(--holo);color:var(--encre);border-radius:4px;padding:1px 8px;font-size:14px;font-weight:600;margin-top:3px}
 input[type=checkbox]{accent-color:var(--jaune)}
+.cote .b{margin-top:10px}.cote form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end;margin-top:12px}.cote form .b{margin:0}.cote input{background:var(--fond)}
+#contenu div>span>svg{max-width:100%;height:auto}
