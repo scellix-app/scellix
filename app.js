@@ -383,7 +383,8 @@ function lienEbay(l) {
   const q = `pokemon ${n} ${{ Anglais: 'anglais', Japonais: 'japonais' }[l.langue] ?? ''}`.replace(/pokémon/gi, '').replace(/\s+/g, ' ').trim();
   return `https://www.ebay.fr/sch/i.html?_nkw=${encodeURIComponent(q)}&LH_Sold=1&LH_Complete=1&_sop=13`;
 }
-const boutonEbay = (l) => `<a class="b" target="_blank" rel="noopener" href="${e(lienEbay(l))}">Voir les ventes eBay</a>`;
+// Les deux marchés côte à côte ; sans produit du catalogue, Cardmarket s'ouvre sur une recherche par nom.
+const boutonsMarche = (l) => `<div class="duo"><a class="b" target="_blank" rel="noopener" href="${e(lienEbay(l))}" aria-label="Voir les ventes eBay">eBay</a><a class="b" target="_blank" rel="noopener" href="${e(l.pid ? lienCM(l) : 'https://www.cardmarket.com/fr/Pokemon/Products/Search?searchString=' + encodeURIComponent(l.nom))}" aria-label="Voir sur Cardmarket">Cardmarket</a></div>`;
 function ventesAnnee(an) { const v = etat.lots.filter((l) => l.statut === 'vendu' && l.venteDate?.startsWith(an)); return { n: v.length, total: v.reduce((t, l) => t + (l.venteBrut ?? l.venteU) * l.qte, 0), net: v.reduce((t, l) => t + (l.venteU - l.prix) * l.qte, 0) }; }
 
 /* ---------- cote française ---------- */
@@ -448,7 +449,7 @@ function groupe(cle) {
     ${h.length > 1 ? '<h3 style="margin-top:20px">Prix du marché à l’unité</h3><svg class="graph" role="img" aria-label="Prix du marché dans le temps"></svg><p class="lu"></p>' : ''}
     ${l.statut === 'scelle' ? blocCote(l) : ''}
     <h3 style="margin-top:20px">Mes ${lots.length} achats</h3><p class="petit">Touche un achat pour le modifier, le vendre ou l’ouvrir.</p><ul class="liste">${g.lots.map((x) => `<li><button data-lot="${e(x.id)}" style="grid-template-columns:minmax(0,1fr) auto"><span><span class="nom">${x.qte} × ${eur(x.prix)}</span><span class="petit">${dateFr(x.date)}${x.magasin ? ', ' + e(x.magasin) : ''}</span></span><span class="droite"><b>${eur(cout(x))}</b></span></button></li>`).join('')}</ul>
-    <div class="pile">${l.statut === 'scelle' ? boutonEbay(l) : ''}<button class="b fort" id="encore">Ajouter un achat</button></div>`);
+    <div class="pile">${l.statut === 'scelle' ? boutonsMarche(l) : ''}<button class="b fort" id="encore">Ajouter un achat</button></div>`);
   if (h.length > 1) graphe($('.graph', corps), $('.lu', corps), h, false);
   brancherCote(l, () => groupe(cle)); brancherPhoto(l, () => groupe(cle));
   $('#encore').onclick = () => fiche(nouvelAchat(l), true);
@@ -463,7 +464,7 @@ function detail(id) {
     ${h.length > 1 ? '<h3 style="margin-top:20px">Prix du marché à l’unité</h3><svg class="graph" role="img" aria-label="Prix du marché dans le temps"></svg><p class="lu"></p>' : ''}
     ${l.statut === 'scelle' ? blocCote(l) : ''}
     <dl>${r('Payé', `${l.qte} × ${eur(l.prix)}`)}${r('Acheté le', dateFr(l.date))}${r('Magasin', e(l.magasin))}${r('Langue', e(l.langue))}${r('Type', TYPES[l.type])}${r('Série', e(l.serie))}${p?.prix ? r('Cardmarket du jour, toutes langues', eur(p.prix)) : ''}${p?.bas > (p?.prix ?? 0) * 0.5 ? r('Offre la plus basse, toutes langues', eur(p.bas)) : ''}${(() => { const t = tendance7(l.pid); return t && t.j ? r(`Tendance ${t.j} jour${t.j > 1 ? 's' : ''}`, `<span class="${cls(t.v)}">${t.v > 0 ? '+' : ''}${t.v.toFixed(1).replace('.', ',')} %</span>`) : ''; })()}${l.statut === 'scelle' && l.cible > 0 ? r('Prix cible', `${eur(l.cible)}${cibleAtteinte(l) ? ' (atteint)' : ''}`) : ''}${l.venteBrut != null ? r('Prix de vente', `${l.qte} × ${eur(l.venteBrut)}`) + r('Port et frais', eur(l.frais || 0)) : ''}${r('Code-barres', e(l.code))}${r('Note', e(l.note))}</dl>
-    <div class="pile">${l.statut === 'scelle' ? '<div class="duo"><button class="b fort" id="vendre">Vendre</button><button class="b" id="ouvrir">Je l’ai ouvert</button></div>' + boutonEbay(l) : '<button class="b" id="remettre">Remettre en scellé</button>'}<div class="duo"><button class="b" id="modifier">Modifier</button><button class="b" id="encore">Ajouter un achat</button></div>${l.pid && !francais(l) ? `<a class="b" target="_blank" rel="noopener" href="${lienCM(l)}">Voir sur Cardmarket</a>` : ''}<button class="b sobre danger" id="supprimer">Supprimer</button></div>`);
+    <div class="pile">${l.statut === 'scelle' ? '<div class="duo"><button class="b fort" id="vendre">Vendre</button><button class="b" id="ouvrir">Je l’ai ouvert</button></div>' + boutonsMarche(l) : '<button class="b" id="remettre">Remettre en scellé</button>'}<div class="duo"><button class="b" id="modifier">Modifier</button><button class="b" id="encore">Ajouter un achat</button></div><button class="b sobre danger" id="supprimer">Supprimer</button></div>`);
   if (h.length > 1) graphe($('.graph', corps), $('.lu', corps), h, false);
   brancherCote(l, () => detail(id)); brancherPhoto(l, () => detail(id));
   const fin = async (t, avant) => { await sauver(); dlg.close(); afficher(); toast(t, 'Annuler', async () => { etat.lots = avant; await sauver(); afficher(); }); }, copie = () => structuredClone(etat.lots);
