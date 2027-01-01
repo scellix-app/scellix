@@ -1,5 +1,5 @@
 // Réseau d'abord (prix et appli à jour), copie locale si hors ligne.
-const C = 'scellix-1';
+const C = 'scellix-2';
 const BASE = ['./', 'style.css', 'app.js', 'lib/zxing.min.js', 'polices/b400.woff2', 'polices/b600.woff2', 'polices/c700.woff2', 'data/catalogue.json', 'data/codes.json', 'manifest.webmanifest', 'icones/icone-192.png'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(C).then((c) => c.addAll(BASE)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x.startsWith('scellix-') && x !== C).map((x) => caches.delete(x)))).then(() => self.clients.claim())));

@@ -20,6 +20,9 @@ const TYPES = [
   [/box set|collection|gift box|\bbox\b/i, 'coffret'], [/booster/i, 'booster'],
 ];
 const TERMES = [
+  [/Sleeved Booster/gi, 'Booster sous blister'], [/Build & Battle Stadium/gi, 'Coffret Stade (Build & Battle)'], [/Build & Battle Box/gi, 'Coffret Avant-première (Build & Battle)'],
+  [/Checklane Blister/gi, 'Blister'], [/\b(\d+) Elite Trainer Box Case/gi, 'Carton de $1 ETB'], [/\b(\d+) Booster Box Case/gi, 'Carton de $1 Displays'],
+  [/Battle Deck/gi, 'Deck de combat'], [/Gift Box/gi, 'Coffret cadeau'], [/\((\d+) Cards\)/gi, '($1 cartes)'], [/Pokémon Center Version/gi, '(version Pokémon Center)'],
   [/Elite Trainer Box/gi, 'Coffret Dresseur d’Élite (ETB)'], [/Booster Box/gi, 'Display'],
   [/Booster Bundle/gi, 'Bundle de boosters'], [/3-Pack Blister/gi, 'Tri-pack'], [/1-Pack Blister/gi, 'Blister 1 booster'],
   [/Mini Tins?\b/gi, 'Mini-tin'], [/Poké Ball Tin/gi, 'Boîte Poké Ball'], [/\bTins?\b/g, 'Pokébox'],

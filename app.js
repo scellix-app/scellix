@@ -32,6 +32,14 @@ const corrige = (l, v) => (v == null ? null : v * (1 + (l.ajust || 0) / 100));
 const valeurU = (l) => (l.manuel > 0 ? l.manuel : corrige(l, P(l.pid)?.prix ?? null));
 const cout = (l) => l.prix * l.qte;
 const valeur = (l) => { const v = valeurU(l); return v == null ? null : v * l.qte; };
+// Même article = même produit (ou même nom et type si ajouté à la main), même langue, même statut. Les achats restent séparés en mémoire.
+const cleGroupe = (l) => [l.statut, l.langue || 'Français', l.pid ? 'p' + l.pid : `${l.type}:${sansAccent(l.nom).trim()}`].join('|');
+function grouper(lots) { const m = new Map(); for (const l of lots) { const k = cleGroupe(l); m.has(k) ? m.get(k).push(l) : m.set(k, [l]); } return [...m.values()].map(resume); }
+function resume(lots) {
+  const t = [...lots].sort((a, b) => b.date.localeCompare(a.date)), g = { lots: t, tete: t.find((l) => photos.has(l.id)) ?? t[0], qte: 0, cout: 0, val: 0, connu: false };
+  for (const l of t) { const v = l.statut === 'vendu' ? l.venteU * l.qte : valeur(l); g.qte += l.qte; g.cout += cout(l); g.val += v ?? cout(l); g.connu ||= v != null; }
+  return g;
+}
 const enStock = () => etat.lots.filter((l) => l.statut === 'scelle');
 function bilan() {
   const s = enStock(); let val = 0, c = 0, sansPrix = 0, n = 0;
@@ -104,9 +112,10 @@ function graphe(el, lu, pts, deux) {
 }
 
 /* ---------- vues ---------- */
-function ligne(l) {
-  const v = l.statut === 'vendu' ? l.venteU * l.qte : l.statut === 'ouvert' ? null : valeur(l), g = v == null ? null : v - cout(l);
-  return `<li><button data-lot="${e(l.id)}"><span class="vign">${visuel(l, 54)}</span><span><span class="nom">${e(l.nom)}</span><span class="petit">${l.qte} × ${eur(l.prix)}${l.langue && l.langue !== 'Français' ? ', ' + e(l.langue.toLowerCase()) : ''}</span></span><span class="droite"><b>${l.statut === 'ouvert' ? 'Ouvert' : v == null ? 'Sans prix' : eur(v)}</b>${g == null ? '' : `<span class="petit ${cls(g)}">${signe(g)}</span>`}</span></button></li>`;
+const attrG = (g) => (g.lots.length > 1 ? `data-groupe="${e(cleGroupe(g.tete))}"` : `data-lot="${e(g.tete.id)}"`);
+function ligne(g) {
+  const l = g.tete, ouvert = l.statut === 'ouvert', d = g.val - g.cout;
+  return `<li><button ${attrG(g)}><span class="vign">${visuel(l, 54)}</span><span><span class="nom">${e(l.nom)}</span><span class="petit"><b class="qte">×${g.qte}</b> ${eur(g.cout / g.qte)}${g.lots.length > 1 ? ' en moyenne' : ''}${l.langue && l.langue !== 'Français' ? ', ' + e(l.langue.toLowerCase()) : ''}</span></span><span class="droite"><b>${ouvert ? 'Ouvert' : g.connu ? eur(g.val) : 'Sans prix'}</b>${ouvert || !g.connu ? '' : `<span class="petit ${cls(d)}">${signe(d)}</span>`}</span></button></li>`;
 }
 const VUES = {
   coffre() {
@@ -114,7 +123,7 @@ const VUES = {
     if (!etat.lots.length) return `<div class="haut"><div class="etq"><h1>Scellix</h1><p class="prix">${grosPrix(0)}</p><p>Ton coffre est vide pour l’instant.</p></div><div class="rayon">${['booster', 'etb', 'display', 'tin'].map((t, i) => dessin(t, 'x' + i * 3, 96)).join('')}</div><div class="planche"></div></div>
       <section class="vide"><h2>Range ton premier item</h2><p>Scanne le code-barres au dos de la boîte, note le prix payé, et c’est tout.</p><button class="b fort" data-act="scan">Scanner un item</button><button class="b" data-act="chercher">Chercher par nom</button></section>`;
     return `<div class="haut"><div class="etq"><h1>Mon coffre</h1><span>${b.n} item${b.n > 1 ? 's' : ''}</span><p class="prix">${grosPrix(b.val)}</p><p>Payé <b>${eur(b.c)}</b>, soit <b>${signe(b.gain)}${pct(b.gain, b.c)}</b></p></div>
-      <div class="rayon" tabindex="0" aria-label="Étagère">${[...s].sort((x, y) => (valeur(y) ?? 0) - (valeur(x) ?? 0)).slice(0, 20).map((l) => `<button data-lot="${e(l.id)}" aria-label="${e(l.nom)}">${visuel(l, 104)}</button>`).join('')}</div><div class="planche"></div></div>
+      <div class="rayon" tabindex="0" aria-label="Étagère">${grouper(s).sort((x, y) => y.val - x.val).slice(0, 20).map((g) => `<button ${attrG(g)} aria-label="${e(g.tete.nom)}, quantité ${g.qte}">${visuel(g.tete, 104)}${g.qte > 1 ? `<b class="pastille">×${g.qte}</b>` : ''}</button>`).join('')}</div><div class="planche"></div></div>
       <section><div class="chiffres"><div><b>${eur0(b.depense)}</b><span class="petit">Dépensé au total</span></div><div><b class="${cls(b.gain)}">${b.gain > 0 ? '+' : ''}${eur0(b.gain)}</b><span class="petit">Plus-value en stock</span></div><div><b class="${cls(b.realise)}">${b.realise > 0 ? '+' : ''}${eur0(b.realise)}</b><span class="petit">Gagné à la vente</span></div></div>
       ${b.sansPrix ? `<p class="info">${b.sansPrix} item${b.sansPrix > 1 ? 's' : ''} sans prix connu, compté${b.sansPrix > 1 ? 's' : ''} au prix payé.</p>` : ''}</section>
       <section id="evo"><h2>Évolution</h2><svg class="graph" role="img" aria-label="Valeur du coffre dans le temps"></svg><p class="lu"></p><p class="petit">Trait rouge : valeur. Pointillés : prix payé.</p></section>
@@ -142,9 +151,9 @@ const VUES = {
 };
 function listeItems() {
   const ul = $('#items'); if (!ul) return;
-  const mots = sansAccent(filtre.q).split(/\s+/).filter(Boolean), gain = (l) => (valeur(l) ?? cout(l)) - cout(l);
-  const tri = { valeur: (a, b) => (valeur(b) ?? 0) - (valeur(a) ?? 0), gain: (a, b) => gain(b) - gain(a), recent: (a, b) => b.date.localeCompare(a.date), nom: (a, b) => a.nom.localeCompare(b.nom, 'fr') }[filtre.tri];
-  const r = etat.lots.filter((l) => l.statut === filtre.statut && mots.every((m) => sansAccent(`${l.nom} ${l.serie ?? ''} ${TYPES[l.type]} ${l.magasin ?? ''}`).includes(m))).sort(tri);
+  const mots = sansAccent(filtre.q).split(/\s+/).filter(Boolean);
+  const tri = { valeur: (a, b) => b.val - a.val, gain: (a, b) => b.val - b.cout - (a.val - a.cout), recent: (a, b) => b.lots[0].date.localeCompare(a.lots[0].date), nom: (a, b) => a.tete.nom.localeCompare(b.tete.nom, 'fr') }[filtre.tri];
+  const r = grouper(etat.lots.filter((l) => l.statut === filtre.statut)).filter((g) => mots.every((m) => sansAccent(`${g.tete.nom} ${g.tete.serie ?? ''} ${TYPES[g.tete.type]} ${g.lots.map((l) => l.magasin ?? '').join(' ')}`).includes(m))).sort(tri);
   ul.innerHTML = r.map(ligne).join('') || '<li class="vide petit">Aucun item ici.</li>';
 }
 function afficher(v = vue, haut = v !== vue) {
@@ -233,10 +242,12 @@ function chercher(code) {
 
 /* ---------- fiche d'achat ---------- */
 function fiche(l, reconnu) {
+  const nomL = sansAccent(l.nom ?? '').trim(), deja = l.id || !nomL ? [] : enStock().filter((x) => (l.pid ? x.pid === l.pid : !x.pid && x.type === l.type && sansAccent(x.nom).trim() === nomL)).sort((a, b) => b.date.localeCompare(a.date)), nDeja = deja.reduce((t, x) => t + x.qte, 0);
+  if (deja.length && l.langue === undefined) l = { ...l, langue: deja[0].langue, ajust: deja[0].ajust, manuel: deja[0].manuel };
   brouillon = { ...l }; const p = P(l.pid), magasins = [...new Set(etat.lots.map((x) => x.magasin).filter(Boolean))];
   const ch = (id, n, v, o = '') => `<label>${n}<input id="${id}" value="${e(v ?? '')}" autocomplete="off" ${o}></label>`, dec = (v) => (v == null ? '' : String(v).replace('.', ','));
-  feuille(l.id ? 'Modifier' : reconnu ? 'Reconnu !' : 'Nouvel achat', `<form id="fiche" novalidate>
-    ${p ? `<div style="display:grid;grid-template-columns:72px 1fr;gap:14px;align-items:center;margin-bottom:16px"><span>${dessin(l.type, l.serie || l.nom, 84)}</span><div><b>${e(l.nom)}</b><p class="petit">${p.prix ? `Marché : ${eur(p.prix)}` : 'Pas encore de prix de marché'}</p><button type="button" id="changer" style="background:none;border:0;padding:0;text-decoration:underline">Ce n’est pas le bon item</button></div></div>` : ''}
+  feuille(l.id ? 'Modifier' : reconnu ? 'Reconnu !' : 'Nouvel achat', `<form id="fiche" novalidate>${nDeja ? `<p class="info" style="margin-top:0">Tu en as déjà <b>${nDeja}</b>. Cet achat s’ajoutera aux autres.</p>` : ''}
+    ${p ? `<div style="display:grid;grid-template-columns:72px 1fr;gap:14px;align-items:center;margin-bottom:16px"><span>${dessin(l.type, l.serie || l.nom, 84)}</span><div><b>${e(l.nom)}</b><p class="petit">${p.prix ? `Marché, toutes langues : ${eur(p.prix)}` : 'Pas encore de prix de marché'}</p><button type="button" id="changer" style="background:none;border:0;padding:0;text-decoration:underline">Ce n’est pas le bon item</button></div></div>` : ''}
     <div class="grille">${p ? '' : `<div class="large">${ch('f-nom', 'Nom de l’item', l.nom, 'required')}</div><label class="large">Type<select id="f-type">${Object.entries(TYPES).map(([k, n]) => `<option value="${k}" ${k === l.type ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`}
     ${ch('f-prix', 'Prix payé l’unité', dec(l.prix), 'inputmode="decimal" placeholder="54,99"')}${ch('f-qte', 'Quantité', l.qte ?? 1, 'inputmode="numeric"')}
     ${ch('f-date', 'Date d’achat', l.date ?? jour(), 'type="date"')}${ch('f-mag', 'Magasin', l.magasin, 'list="mags"')}<datalist id="mags">${magasins.map((m) => `<option value="${e(m)}">`).join('')}</datalist>
@@ -257,23 +268,37 @@ function fiche(l, reconnu) {
     const i = etat.lots.findIndex((x) => x.id === lot.id); if (i < 0) etat.lots.push(lot); else etat.lots[i] = lot;
     if (lot.code) etat.codes[lot.code] = lot.pid ?? { nom: lot.nom, type: lot.type };
     if (photo) try { await ecrireKv('photo:' + lot.id, photo); photos.set(lot.id, URL.createObjectURL(photo)); } catch { toast('La photo n’a pas pu être enregistrée.'); }
-    await sauver(); navigator.storage?.persist?.().catch(() => {}); dlg.close(); await chargerHist(); afficher(l.id ? vue : 'coffre'); toast(l.id ? 'Modifié.' : 'Rangé dans le coffre.');
+    await sauver(); navigator.storage?.persist?.().catch(() => {}); dlg.close(); await chargerHist(); afficher(l.id ? vue : 'coffre'); toast(l.id ? 'Modifié.' : nDeja ? `Ajouté : tu en as maintenant ${nDeja + lot.qte}.` : 'Rangé dans le coffre.');
   };
 }
 async function reduire(f, t = 900) { const u = URL.createObjectURL(f); try { const i = new Image(); i.src = u; await i.decode(); const k = Math.min(1, t / Math.max(i.naturalWidth, i.naturalHeight)), c = document.createElement('canvas'); c.width = Math.max(1, i.naturalWidth * k); c.height = Math.max(1, i.naturalHeight * k); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); return await new Promise((ok, non) => c.toBlob((b) => (b ? ok(b) : non()), 'image/jpeg', .82)); } finally { URL.revokeObjectURL(u); } }
+
+/* ---------- plusieurs achats du même article ---------- */
+const nouvelAchat = (l) => ({ pid: l.pid, nom: l.nom, type: l.type, serie: l.serie, code: l.code, langue: l.langue, ajust: l.ajust, manuel: l.manuel });
+function groupe(cle) {
+  const lots = etat.lots.filter((l) => cleGroupe(l) === cle); if (!lots.length) return; if (lots.length === 1) return detail(lots[0].id);
+  const g = resume(lots), l = g.tete, d = g.val - g.cout, h = hist.get(l.pid) ?? [], ouvert = l.statut === 'ouvert';
+  feuille(l.nom, `<div style="display:grid;grid-template-columns:110px 1fr;gap:16px;align-items:center"><span>${photos.has(l.id) ? `<img src="${photos.get(l.id)}" alt="Ma photo" style="width:110px;border-radius:6px">` : dessin(l.type, l.serie || l.nom, 112)}</span><div><p class="prix" style="font-size:44px">${ouvert ? 'Ouverts' : g.connu ? eur(g.val) : 'Sans prix'}</p>${ouvert || !g.connu ? '' : `<b class="${cls(d)}">${signe(d)}${pct(d, g.cout)}</b>`}<p>${g.qte} exemplaires, payés ${eur(g.cout / g.qte)} en moyenne</p></div></div>
+    ${h.length > 1 ? '<h3 style="margin-top:20px">Prix du marché à l’unité</h3><svg class="graph" role="img" aria-label="Prix du marché dans le temps"></svg><p class="lu"></p>' : ''}
+    <h3 style="margin-top:20px">Mes ${lots.length} achats</h3><p class="petit">Touche un achat pour le modifier, le vendre ou l’ouvrir.</p><ul class="liste">${g.lots.map((x) => `<li><button data-lot="${e(x.id)}" style="grid-template-columns:minmax(0,1fr) auto"><span><span class="nom">${x.qte} × ${eur(x.prix)}</span><span class="petit">${dateFr(x.date)}${x.magasin ? ', ' + e(x.magasin) : ''}</span></span><span class="droite"><b>${eur(cout(x))}</b></span></button></li>`).join('')}</ul>
+    <div class="pile"><button class="b fort" id="encore">Ajouter un achat</button></div>`);
+  if (h.length > 1) graphe($('.graph', corps), $('.lu', corps), h, false);
+  $('#encore').onclick = () => fiche(nouvelAchat(l), true);
+}
 
 /* ---------- détail d'un item ---------- */
 function detail(id) {
   const l = etat.lots.find((x) => x.id === id); if (!l) return; const p = P(l.pid), v = l.statut === 'vendu' ? l.venteU * l.qte : valeur(l), g = v == null ? null : v - cout(l), h = hist.get(l.pid) ?? [];
   const r = (a, b) => (b == null || b === '' ? '' : `<dt>${a}</dt><dd>${b}</dd>`);
-  feuille(l.nom, `<div style="display:grid;grid-template-columns:110px 1fr;gap:16px;align-items:center"><span>${photos.has(l.id) ? `<img src="${photos.get(l.id)}" alt="Ma photo" style="width:110px;border-radius:6px">` : dessin(l.type, l.serie || l.nom, 112)}</span><div>${l.statut === 'ouvert' ? '<p class="prix" style="font-size:36px">Ouvert</p>' : `<p class="prix" style="font-size:44px">${v == null ? 'Sans prix' : eur(v)}</p>${g == null ? '' : `<b class="${cls(g)}">${signe(g)}${pct(g, cout(l))}</b>`}<p class="petit">${l.statut === 'vendu' ? `Vendu le ${dateFr(l.venteDate)}` : l.manuel > 0 ? 'Valeur saisie par toi' : p?.prix ? `Prix du ${dateFr(cat.maj)}` : ''}</p>`}</div></div>
+  feuille(l.nom, `<div style="display:grid;grid-template-columns:110px 1fr;gap:16px;align-items:center"><span>${photos.has(l.id) ? `<img src="${photos.get(l.id)}" alt="Ma photo" style="width:110px;border-radius:6px">` : dessin(l.type, l.serie || l.nom, 112)}</span><div>${l.statut === 'ouvert' ? '<p class="prix" style="font-size:36px">Ouvert</p>' : `<p class="prix" style="font-size:44px">${v == null ? 'Sans prix' : eur(v)}</p>${g == null ? '' : `<b class="${cls(g)}">${signe(g)}${pct(g, cout(l))}</b>`}<p class="petit">${l.statut === 'vendu' ? `Vendu le ${dateFr(l.venteDate)}` : l.manuel > 0 ? 'Valeur saisie par toi' : p?.prix ? `Prix du ${dateFr(cat.maj)}, toutes langues` : ''}</p>`}</div></div>
     ${h.length > 1 ? '<h3 style="margin-top:20px">Prix du marché à l’unité</h3><svg class="graph" role="img" aria-label="Prix du marché dans le temps"></svg><p class="lu"></p>' : ''}
     <dl>${r('Payé', `${l.qte} × ${eur(l.prix)}`)}${r('Acheté le', dateFr(l.date))}${r('Magasin', e(l.magasin))}${r('Langue', e(l.langue))}${r('Type', TYPES[l.type])}${r('Série', e(l.serie))}${l.ajust ? r('Ajustement', `${l.ajust > 0 ? '+' : ''}${e(String(l.ajust).replace('.', ','))} %`) : ''}${p?.bas ? r('Offre la plus basse', eur(p.bas)) : ''}${p?.tendance ? r('Tendance', eur(p.tendance)) : ''}${r('Code-barres', e(l.code))}${r('Note', e(l.note))}</dl>
-    <div class="pile">${l.statut === 'scelle' ? '<div class="duo"><button class="b fort" id="vendre">Vendre</button><button class="b" id="ouvrir">Je l’ai ouvert</button></div>' : '<button class="b" id="remettre">Remettre en scellé</button>'}<div class="duo"><button class="b" id="modifier">Modifier</button><button class="b danger" id="supprimer">Supprimer</button></div>${l.pid ? `<a class="b" target="_blank" rel="noopener" href="https://www.cardmarket.com/fr/Pokemon/Products?idProduct=${+l.pid}">Voir sur Cardmarket</a>` : ''}</div>`);
+    <div class="pile">${l.statut === 'scelle' ? '<div class="duo"><button class="b fort" id="vendre">Vendre</button><button class="b" id="ouvrir">Je l’ai ouvert</button></div>' : '<button class="b" id="remettre">Remettre en scellé</button>'}<button class="b" id="encore">Ajouter un autre achat</button><div class="duo"><button class="b" id="modifier">Modifier</button><button class="b danger" id="supprimer">Supprimer</button></div>${l.pid ? `<a class="b" target="_blank" rel="noopener" href="https://www.cardmarket.com/fr/Pokemon/Products?idProduct=${+l.pid}${{ Français: '&language=2', Anglais: '&language=1', Japonais: '&language=7' }[l.langue] ?? ''}">Voir sur Cardmarket</a>` : ''}</div>`);
   if (h.length > 1) graphe($('.graph', corps), $('.lu', corps), h, false);
   const fin = async (t, avant) => { await sauver(); dlg.close(); afficher(); toast(t, 'Annuler', async () => { etat.lots = avant; await sauver(); afficher(); }); }, copie = () => structuredClone(etat.lots);
   const sortir = (n, champs) => { if (n === l.qte) Object.assign(l, champs); else { l.qte -= n; etat.lots.push({ ...l, id: uid(), qte: n, ...champs }); } };
   $('#modifier').onclick = () => fiche(l);
+  $('#encore').onclick = () => fiche(nouvelAchat(l), true);
   $('#supprimer').onclick = () => { const a = copie(); etat.lots = etat.lots.filter((x) => x !== l); fin('Supprimé.', a); };
   if ($('#remettre')) $('#remettre').onclick = () => { const a = copie(); l.statut = 'scelle'; delete l.venteU; delete l.venteDate; delete l.ouvertDate; fin('Remis en scellé.', a); };
   const sortie = (vente) => {
@@ -326,7 +351,7 @@ async function recevoirCodes() {
 const ACT = { scan, chercher: () => chercher(), fermer: () => dlg.close(), sauvegarder, csv, partager };
 document.addEventListener('click', (ev) => {
   const b = ev.target.closest('button'); if (!b) return;
-  if (b.id === 'ajouter') scan(); else if (b.dataset.vue) afficher(b.dataset.vue, true); else if (b.dataset.act) ACT[b.dataset.act](); else if (b.dataset.lot) detail(b.dataset.lot);
+  if (b.id === 'ajouter') scan(); else if (b.dataset.vue) afficher(b.dataset.vue, true); else if (b.dataset.act) ACT[b.dataset.act](); else if (b.dataset.groupe) groupe(b.dataset.groupe); else if (b.dataset.lot) detail(b.dataset.lot);
   else if (b.dataset.statut) { filtre.statut = b.dataset.statut; $$('[data-statut]').forEach((x) => x.setAttribute('aria-pressed', x === b)); listeItems(); }
 });
 document.addEventListener('input', (ev) => { if (ev.target.id === 'q') { filtre.q = ev.target.value; listeItems(); } if (ev.target.id === 'tri') { filtre.tri = ev.target.value; listeItems(); } });
