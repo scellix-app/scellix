@@ -22,13 +22,21 @@ const acces = (mode, f) => new Promise((ok, non) => { const t = base.transaction
 const lireKv = async (k) => (base ? acces('readonly', (s) => s.get(k)) : memoire.get(k));
 const ecrireKv = async (k, v) => (base ? acces('readwrite', (s) => (v === undefined ? s.delete(k) : s.put(v, k))) : void memoire.set(k, v));
 
-let etat = { v: 1, lots: [], codes: {} }, cat = { maj: null, produits: [] }, parId = new Map(), codesCommuns = {}, hist = new Map(), vue = 'coffre', filtre = { q: '', tri: 'valeur', statut: 'scelle' };
+let etat = { v: 2, lots: [], codes: {}, ajustFr: 0 }, cat = { maj: null, produits: [] }, parId = new Map(), codesCommuns = {}, hist = new Map(), vue = 'coffre', filtre = { q: '', tri: 'valeur', statut: 'scelle' };
 const photos = new Map();
 async function sauver() { try { await ecrireKv('etat', etat); } catch { toast('Enregistrement impossible : la mémoire du téléphone est peut-être pleine.'); } }
 
 /* ---------- calculs ---------- */
 const P = (id) => { const p = parId.get(id); return p && { id: p[0], en: p[1], nom: p[2] || p[1], type: p[3], serie: p[4], prix: p[5], bas: p[6], tendance: p[7] }; };
-const corrige = (l, v) => (v == null ? null : v * (1 + (l.ajust || 0) / 100));
+// L'ajustement de l'item passe avant le réglage général, qui ne touche que les items français.
+const ajustDe = (l) => l.ajust ?? ((l.langue || 'Français') === 'Français' && l.pid ? etat.ajustFr || 0 : 0);
+const corrige = (l, v) => (v == null ? null : v * (1 + ajustDe(l) / 100));
+const pctTxt = (v) => `${v > 0 ? '+' : ''}${String(v).replace('.', ',')} %`;
+// Écart médian des items français réglés un par un : sert de suggestion pour le réglage général.
+function ecartMedian() {
+  const m = new Map(); for (const l of etat.lots) if (l.pid && l.ajust != null && (l.langue || 'Français') === 'Français') m.set(l.pid, l.ajust);
+  const a = [...m.values()].sort((x, y) => x - y), k = a.length >> 1; return a.length < 3 ? null : { n: a.length, v: Math.round((a.length % 2 ? a[k] : (a[k - 1] + a[k]) / 2) * 10) / 10 };
+}
 const valeurU = (l) => (l.manuel > 0 ? l.manuel : corrige(l, P(l.pid)?.prix ?? null));
 const cout = (l) => l.prix * l.qte;
 const valeur = (l) => { const v = valeurU(l); return v == null ? null : v * l.qte; };
@@ -144,6 +152,9 @@ const VUES = {
     const n = Object.keys(etat.codes).length, age = cat.maj ? Math.round((new Date(jour() + 'T12:00') - new Date(cat.maj + 'T12:00')) / 864e5) : null;
     return `<div class="haut"><div class="etq" style="padding-bottom:18px"><h1>Réglages</h1></div></div>
       <section style="padding-top:22px"><h2>Prix du marché</h2><p>${cat.maj ? `${cat.produits.length.toLocaleString('fr-FR')} produits, prix du ${dateFr(cat.maj)}.` : 'Le catalogue n’est pas encore chargé.'}</p>${age > 3 ? '<p class="info">Les prix n’ont pas été mis à jour depuis plusieurs jours : le relevé automatique est peut-être arrêté.</p>' : ''}<p class="petit">Moyenne des ventes Cardmarket, sinon tendance, relevée une fois par jour. Elle ne distingue ni la langue ni l’état : ajuste chaque item au besoin. Ce n’est pas une garantie de prix de revente.</p></section>
+      <section><h2>Cote des items français</h2><p>Ajuste d’un coup tous tes items français. C’est une approximation : pour un prix plus juste, ouvre la fiche d’un item et tape le prix français constaté. Le réglage de la fiche passe toujours en premier.</p>
+      <form id="fajust" class="filtres" style="grid-template-columns:minmax(0,1fr) auto;margin-top:12px"><input id="ajfr" inputmode="text" autocomplete="off" aria-label="Ajustement des items français en pourcentage" placeholder="ex. 10 ou -15" value="${etat.ajustFr ? e(String(etat.ajustFr).replace('.', ',')) : ''}"><button class="b fort">Appliquer (%)</button></form>
+      ${ecartMedian() ? `<p class="info">D’après les ${ecartMedian().n} items que tu as réglés un par un, l’écart médian est de <b>${e(pctTxt(ecartMedian().v))}</b>.</p>` : '<p class="petit">Dès que 3 items français seront réglés sur leur fiche, l’appli te proposera un pourcentage.</p>'}</section>
       <section><h2>Sauvegarde</h2><p>Ta collection est enregistrée seulement sur cet appareil. Fais une sauvegarde de temps en temps.</p><div class="pile"><button class="b fort" data-act="sauvegarder">Télécharger une sauvegarde</button><label class="b">Restaurer une sauvegarde<input type="file" id="restaurer" accept=".json,application/json"></label><button class="b" data-act="csv">Exporter pour un tableur (CSV)</button></div></section>
       <section><h2>Codes-barres connus</h2><p>${n} code${n > 1 ? 's' : ''} appris sur cet appareil. Partage-les : tes amis n’auront pas à associer les mêmes boîtes.</p><div class="pile"><button class="b" data-act="partager" ${n ? '' : 'disabled'}>Partager mes codes</button></div></section>
       <section><p class="petit">Appli indépendante, non affiliée à Nintendo, The Pokémon Company ni Cardmarket.</p></section>`;
@@ -251,21 +262,23 @@ function fiche(l, reconnu) {
     <div class="grille">${p ? '' : `<div class="large">${ch('f-nom', 'Nom de l’item', l.nom, 'required')}</div><label class="large">Type<select id="f-type">${Object.entries(TYPES).map(([k, n]) => `<option value="${k}" ${k === l.type ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`}
     ${ch('f-prix', 'Prix payé l’unité', dec(l.prix), 'inputmode="decimal" placeholder="54,99"')}${ch('f-qte', 'Quantité', l.qte ?? 1, 'inputmode="numeric"')}
     ${ch('f-date', 'Date d’achat', l.date ?? jour(), 'type="date"')}${ch('f-mag', 'Magasin', l.magasin, 'list="mags"')}<datalist id="mags">${magasins.map((m) => `<option value="${e(m)}">`).join('')}</datalist>
-    <label>Langue<select id="f-lang">${LANGUES.map((x) => `<option ${x === (l.langue ?? 'Français') ? 'selected' : ''}>${x}</option>`).join('')}</select></label>${p ? ch('f-aj', 'Ajuster le prix (%)', l.ajust ? dec(l.ajust) : '', 'inputmode="text" placeholder="ex. 10 ou -15"') : ''}
+    <label>Langue<select id="f-lang">${LANGUES.map((x) => `<option ${x === (l.langue ?? 'Français') ? 'selected' : ''}>${x}</option>`).join('')}</select></label>${p ? ch('f-aj', 'Ajuster le prix (%)', dec(l.ajust), 'inputmode="text" placeholder="ex. 10 ou -15"') : ''}${p?.prix ? `<div class="large">${ch('f-vu', 'Prix constaté dans ma langue (facultatif)', '', 'inputmode="decimal"')}<p class="petit" id="vu-aide">Tape le prix vu sur Cardmarket pour ta langue : l’ajustement se calcule tout seul.</p></div>` : ''}
     <div class="large">${ch('f-man', p ? 'Forcer ma propre valeur (facultatif)' : 'Valeur estimée l’unité (facultatif)', dec(l.manuel), 'inputmode="decimal"')}</div>
     <label class="large b" style="display:flex">${photos.has(l.id) ? 'Changer la photo' : 'Ajouter une photo'}<input type="file" id="f-photo" accept="image/*"></label><label class="large">Note<textarea id="f-note" rows="2">${e(l.note)}</textarea></label></div>
     <p class="info" id="err" role="alert" hidden></p><div class="pile"><button class="b fort">${l.id ? 'Enregistrer' : 'Ranger dans le coffre'}</button></div></form>`);
   let photo; $('#f-photo').onchange = async (ev) => { const f = ev.target.files[0]; if (!f) return; try { photo = await reduire(f); ev.target.parentElement.firstChild.textContent = 'Photo prête'; } catch { toast('Cette photo n’a pas pu être lue.'); } };
+  if ($('#f-vu')) $('#f-vu').oninput = () => { const v = nombre($('#f-vu').value); if (!(v > 0)) return; const a = Math.round((v / p.prix - 1) * 1000) / 10; $('#f-aj').value = dec(a); $('#vu-aide').textContent = `Ajustement : ${pctTxt(a)} par rapport au marché toutes langues (${eur(p.prix)}).`; };
   if ($('#changer')) $('#changer').onclick = () => { const c = l.code; brouillon = { ...l, ...saisie() }; chercher(c); };
   const val = (id) => $('#' + id)?.value.trim() ?? '';
-  const saisie = () => ({ prix: nombre(val('f-prix')), qte: Math.trunc(nombre(val('f-qte')) ?? 0), date: val('f-date'), magasin: val('f-mag'), langue: val('f-lang'), ajust: nombre(val('f-aj')) ?? 0, manuel: nombre(val('f-man')), note: val('f-note') });
+  const saisie = () => ({ prix: nombre(val('f-prix')), qte: Math.trunc(nombre(val('f-qte')) ?? 0), date: val('f-date'), magasin: val('f-mag'), langue: val('f-lang'), ajust: nombre(val('f-aj')), manuel: nombre(val('f-man')), note: val('f-note') });
   $('#fiche').onsubmit = async (ev) => {
     ev.preventDefault(); $('#err').hidden = true; const s = saisie(), nom = p ? l.nom : val('f-nom'), err = (t, id) => { const z = $('#err'); z.textContent = t; z.hidden = false; $('#' + id).focus(); };
     if (!nom) return err('Donne un nom à l’item.', 'f-nom'); if (s.prix == null || s.prix < 0) return err('Indique le prix payé (0 si c’est un cadeau).', 'f-prix');
     if (!(s.qte >= 1 && s.qte < 10000)) return err('La quantité doit être d’au moins 1.', 'f-qte'); if (!/^\d{4}-\d\d-\d\d$/.test(s.date) || s.date > jour()) return err('Vérifie la date d’achat.', 'f-date');
-    if (s.ajust <= -100) return err('L’ajustement doit rester au-dessus de -100 %.', 'f-aj');
+    if (s.ajust != null && s.ajust <= -100) return err('L’ajustement doit rester au-dessus de -100 %.', 'f-aj');
     const lot = { statut: 'scelle', ...l, ...s, nom, type: p ? l.type : val('f-type'), id: l.id ?? uid(), pid: p ? l.pid : l.pid ?? null };
     const i = etat.lots.findIndex((x) => x.id === lot.id); if (i < 0) etat.lots.push(lot); else etat.lots[i] = lot;
+    if (lot.pid) for (const x of etat.lots) if (x.pid === lot.pid && (x.langue || 'Français') === (lot.langue || 'Français')) x.ajust = lot.ajust;
     if (lot.code) etat.codes[lot.code] = lot.pid ?? { nom: lot.nom, type: lot.type };
     if (photo) try { await ecrireKv('photo:' + lot.id, photo); photos.set(lot.id, URL.createObjectURL(photo)); } catch { toast('La photo n’a pas pu être enregistrée.'); }
     await sauver(); navigator.storage?.persist?.().catch(() => {}); dlg.close(); await chargerHist(); afficher(l.id ? vue : 'coffre'); toast(l.id ? 'Modifié.' : nDeja ? `Ajouté : tu en as maintenant ${nDeja + lot.qte}.` : 'Rangé dans le coffre.');
@@ -290,9 +303,9 @@ function groupe(cle) {
 function detail(id) {
   const l = etat.lots.find((x) => x.id === id); if (!l) return; const p = P(l.pid), v = l.statut === 'vendu' ? l.venteU * l.qte : valeur(l), g = v == null ? null : v - cout(l), h = hist.get(l.pid) ?? [];
   const r = (a, b) => (b == null || b === '' ? '' : `<dt>${a}</dt><dd>${b}</dd>`);
-  feuille(l.nom, `<div style="display:grid;grid-template-columns:110px 1fr;gap:16px;align-items:center"><span>${photos.has(l.id) ? `<img src="${photos.get(l.id)}" alt="Ma photo" style="width:110px;border-radius:6px">` : dessin(l.type, l.serie || l.nom, 112)}</span><div>${l.statut === 'ouvert' ? '<p class="prix" style="font-size:36px">Ouvert</p>' : `<p class="prix" style="font-size:44px">${v == null ? 'Sans prix' : eur(v)}</p>${g == null ? '' : `<b class="${cls(g)}">${signe(g)}${pct(g, cout(l))}</b>`}<p class="petit">${l.statut === 'vendu' ? `Vendu le ${dateFr(l.venteDate)}` : l.manuel > 0 ? 'Valeur saisie par toi' : p?.prix ? `Prix du ${dateFr(cat.maj)}, toutes langues` : ''}</p>`}</div></div>
+  feuille(l.nom, `<div style="display:grid;grid-template-columns:110px 1fr;gap:16px;align-items:center"><span>${photos.has(l.id) ? `<img src="${photos.get(l.id)}" alt="Ma photo" style="width:110px;border-radius:6px">` : dessin(l.type, l.serie || l.nom, 112)}</span><div>${l.statut === 'ouvert' ? '<p class="prix" style="font-size:36px">Ouvert</p>' : `<p class="prix" style="font-size:44px">${v == null ? 'Sans prix' : eur(v)}</p>${g == null ? '' : `<b class="${cls(g)}">${signe(g)}${pct(g, cout(l))}</b>`}<p class="petit">${l.statut === 'vendu' ? `Vendu le ${dateFr(l.venteDate)}` : l.manuel > 0 ? 'Valeur saisie par toi' : p?.prix ? `Prix du ${dateFr(cat.maj)}, ${ajustDe(l) ? `ajusté de ${e(pctTxt(ajustDe(l)))}` : 'toutes langues'}` : ''}</p>`}</div></div>
     ${h.length > 1 ? '<h3 style="margin-top:20px">Prix du marché à l’unité</h3><svg class="graph" role="img" aria-label="Prix du marché dans le temps"></svg><p class="lu"></p>' : ''}
-    <dl>${r('Payé', `${l.qte} × ${eur(l.prix)}`)}${r('Acheté le', dateFr(l.date))}${r('Magasin', e(l.magasin))}${r('Langue', e(l.langue))}${r('Type', TYPES[l.type])}${r('Série', e(l.serie))}${l.ajust ? r('Ajustement', `${l.ajust > 0 ? '+' : ''}${e(String(l.ajust).replace('.', ','))} %`) : ''}${p?.bas ? r('Offre la plus basse', eur(p.bas)) : ''}${p?.tendance ? r('Tendance', eur(p.tendance)) : ''}${r('Code-barres', e(l.code))}${r('Note', e(l.note))}</dl>
+    <dl>${r('Payé', `${l.qte} × ${eur(l.prix)}`)}${r('Acheté le', dateFr(l.date))}${r('Magasin', e(l.magasin))}${r('Langue', e(l.langue))}${r('Type', TYPES[l.type])}${r('Série', e(l.serie))}${ajustDe(l) && !(l.manuel > 0) ? r('Ajustement', `${e(pctTxt(ajustDe(l)))}${l.ajust == null ? ' (réglage général)' : ''}`) : ''}${p?.bas ? r('Offre la plus basse', eur(p.bas)) : ''}${p?.tendance ? r('Tendance', eur(p.tendance)) : ''}${r('Code-barres', e(l.code))}${r('Note', e(l.note))}</dl>
     <div class="pile">${l.statut === 'scelle' ? '<div class="duo"><button class="b fort" id="vendre">Vendre</button><button class="b" id="ouvrir">Je l’ai ouvert</button></div>' : '<button class="b" id="remettre">Remettre en scellé</button>'}<button class="b" id="encore">Ajouter un autre achat</button><div class="duo"><button class="b" id="modifier">Modifier</button><button class="b danger" id="supprimer">Supprimer</button></div>${l.pid ? `<a class="b" target="_blank" rel="noopener" href="https://www.cardmarket.com/fr/Pokemon/Products?idProduct=${+l.pid}${{ Français: '&language=2', Anglais: '&language=1', Japonais: '&language=7' }[l.langue] ?? ''}">Voir sur Cardmarket</a>` : ''}</div>`);
   if (h.length > 1) graphe($('.graph', corps), $('.lu', corps), h, false);
   const fin = async (t, avant) => { await sauver(); dlg.close(); afficher(); toast(t, 'Annuler', async () => { etat.lots = avant; await sauver(); afficher(); }); }, copie = () => structuredClone(etat.lots);
@@ -320,13 +333,13 @@ function verifierLot(l) {
   const n = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null), t = (v) => (typeof v === 'string' ? v.slice(0, 500) : ''), d = (v) => (/^\d{4}-\d\d-\d\d$/.test(v) ? v : undefined);
   if (!l || !t(l.nom) || n(l.prix) == null || !(l.qte >= 1) || !d(l.date)) return null;
   const st = ['scelle', 'ouvert', 'vendu'].includes(l.statut) ? l.statut : 'scelle';
-  return { id: /^[a-z0-9]{6,24}$/.test(l.id) ? l.id : uid(), pid: Number.isInteger(l.pid) ? l.pid : null, nom: t(l.nom), type: l.type in TYPES ? l.type : 'autre', serie: t(l.serie), code: nettoyer(l.code ?? '') ?? '', prix: l.prix, qte: Math.trunc(l.qte), date: d(l.date), magasin: t(l.magasin), langue: t(l.langue), ajust: n(l.ajust) ?? 0, manuel: n(l.manuel), note: t(l.note), statut: st, ...(st === 'vendu' ? { venteU: n(l.venteU) ?? 0, venteDate: d(l.venteDate) ?? d(l.date) } : {}), ...(st === 'ouvert' ? { ouvertDate: d(l.ouvertDate) ?? d(l.date) } : {}) };
+  return { id: /^[a-z0-9]{6,24}$/.test(l.id) ? l.id : uid(), pid: Number.isInteger(l.pid) ? l.pid : null, nom: t(l.nom), type: l.type in TYPES ? l.type : 'autre', serie: t(l.serie), code: nettoyer(l.code ?? '') ?? '', prix: l.prix, qte: Math.trunc(l.qte), date: d(l.date), magasin: t(l.magasin), langue: t(l.langue), ajust: n(l.ajust) > -100 ? n(l.ajust) : null, manuel: n(l.manuel), note: t(l.note), statut: st, ...(st === 'vendu' ? { venteU: n(l.venteU) ?? 0, venteDate: d(l.venteDate) ?? d(l.date) } : {}), ...(st === 'ouvert' ? { ouvertDate: d(l.ouvertDate) ?? d(l.date) } : {}) };
 }
 async function restaurer(f) {
   try {
     const o = JSON.parse(await f.text()); if (o.appli !== 'scellix' || !Array.isArray(o.lots)) throw 0;
     const la = new Set(etat.lots.map((l) => l.id)); let n = 0;
-    for (const x of o.lots) { const l = verifierLot(x); if (!l || la.has(l.id)) continue; etat.lots.push(l); n++; const ph = o.photos?.[l.id]; if (typeof ph === 'string' && ph.startsWith('data:image/jpeg;base64,')) { const b = new Blob([Uint8Array.from(atob(ph.split(',')[1]), (c) => c.charCodeAt(0))], { type: 'image/jpeg' }); await ecrireKv('photo:' + l.id, b); photos.set(l.id, URL.createObjectURL(b)); } }
+    for (const x of o.lots) { const l = verifierLot(x); if (l && !(o.v >= 2) && l.ajust === 0) l.ajust = null; if (!l || la.has(l.id)) continue; etat.lots.push(l); n++; const ph = o.photos?.[l.id]; if (typeof ph === 'string' && ph.startsWith('data:image/jpeg;base64,')) { const b = new Blob([Uint8Array.from(atob(ph.split(',')[1]), (c) => c.charCodeAt(0))], { type: 'image/jpeg' }); await ecrireKv('photo:' + l.id, b); photos.set(l.id, URL.createObjectURL(b)); } }
     for (const [c, a] of Object.entries(o.codes ?? {})) if (codeValide(c, a)) etat.codes[c] ??= typeof a === 'number' ? a : { nom: a.nom, type: a.type in TYPES ? a.type : 'autre' };
     await sauver(); await chargerHist(); afficher('coffre', true); toast(n ? `${n} achat${n > 1 ? 's' : ''} restauré${n > 1 ? 's' : ''}.` : 'Tout était déjà là, rien à ajouter.');
   } catch { toast('Ce fichier n’est pas une sauvegarde de Scellix.'); }
@@ -355,6 +368,11 @@ document.addEventListener('click', (ev) => {
   else if (b.dataset.statut) { filtre.statut = b.dataset.statut; $$('[data-statut]').forEach((x) => x.setAttribute('aria-pressed', x === b)); listeItems(); }
 });
 document.addEventListener('input', (ev) => { if (ev.target.id === 'q') { filtre.q = ev.target.value; listeItems(); } if (ev.target.id === 'tri') { filtre.tri = ev.target.value; listeItems(); } });
+document.addEventListener('submit', async (ev) => {
+  if (ev.target.id !== 'fajust') return; ev.preventDefault(); const t = $('#ajfr').value.trim(), v = t ? nombre(t) : 0;
+  if (v == null || v <= -100 || v > 1000) return toast('Tape un pourcentage, par exemple 10 ou -15.');
+  etat.ajustFr = v; await sauver(); afficher(); toast(v ? `Items français ajustés de ${pctTxt(v)}.` : 'Ajustement général retiré.');
+});
 document.addEventListener('submit', (ev) => { if (ev.target.id !== 'fcode') return; ev.preventDefault(); const c = nettoyer($('#code').value); c ? trouve(c) : aide('Ce code n’est pas complet ou contient une erreur. Il faut 13 chiffres (ou 12, ou 8).'); });
 document.addEventListener('change', async (ev) => {
   const f = ev.target.files?.[0]; if (!f) return;
@@ -370,7 +388,7 @@ async function catalogue() {
 }
 (async () => {
   base = await ouvrir();
-  try { etat = { ...etat, ...(await lireKv('etat') ?? {}) }; } catch { base = null; }
+  try { const lu = await lireKv('etat'); etat = { ...etat, ...(lu ?? {}) }; if (lu && !(lu.v >= 2)) { for (const l of etat.lots) if (l.ajust === 0) l.ajust = null; etat.v = 2; await sauver(); } } catch { base = null; }
   await catalogue();
   if (cat.demo) { $('#demo').hidden = false; if (!etat.lots.length) etat.lots = structuredClone(cat.demo); }
   for (const l of etat.lots) { const b = await lireKv('photo:' + l.id).catch(() => null); if (b) photos.set(l.id, URL.createObjectURL(b)); }
