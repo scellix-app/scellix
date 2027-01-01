@@ -128,7 +128,10 @@ function dessin(type, graine, h, holo) {
   const [w, H, s] = D[type] ?? D.autre, hh = h * H / 92;
   return `<svg ${holo ? 'class="holo" ' : ''}viewBox="0 0 ${w} ${H}" width="${(hh * w / H).toFixed(0)}" height="${hh.toFixed(0)}" stroke="none" style="stroke:none" aria-hidden="true">${s}</svg>`;
 }
-const visuel = (l, h, holo) => (photos.has(l.id) ? `<img src="${photos.get(l.id)}" alt="" ${h > 60 ? `width="76" height="${h}"` : ''}>` : dessin(l.type, l.serie || l.nom, h, holo));
+// Ma photo, sinon celle qu'un utilisateur a partagée pour cet item, sinon le dessin.
+const partages = new Map(), photoDe = (l) => photos.get(l.id) ?? (l.pid ? partages.get(l.pid)?.url : undefined);
+const vignette = (p) => `<span class="vign" data-vig="${p[0]}">${partages.has(p[0]) ? `<img src="${partages.get(p[0]).url}" alt="">` : dessin(p[3], p[4] || p[2] || p[1], 54)}</span>`;
+const visuel = (l, h, holo) => (photoDe(l) ? `<img src="${photoDe(l)}" alt="" ${h > 60 ? `width="76" height="${h}"` : ''}>` : dessin(l.type, l.serie || l.nom, h, holo));
 const grosPrix = (v) => (v >= 10000 ? eur0(v) : eur(Math.max(0, v)));
 let toutVoir = false, neuf = null; // dernier item rangé : il brille une fois dans la vitrine
 
@@ -205,9 +208,10 @@ const VUES = {
       <section><h2>Prix</h2><p>${cat.maj ? `Prix du ${dateFr(cat.maj)}, ${nc} cote${nc > 1 ? 's' : ''} française${nc > 1 ? 's' : ''} connue${nc > 1 ? 's' : ''}.` : 'Les prix ne sont pas encore chargés.'}</p>${age > 3 ? '<p class="info">Les prix n’ont pas été mis à jour depuis plusieurs jours : le relevé automatique est peut-être arrêté.</p>' : ''}
       ${n ? `<div class="pile"><button class="b" data-act="tour">Compléter ${n} cote${n > 1 ? 's' : ''} manquante${n > 1 ? 's' : ''}</button></div>` : ''}
       <details style="margin-top:14px"><summary>D’où viennent les prix ?</summary><div class="petit"><p>Pour tes items français : la médiane des ventes eBay en français des 30 derniers jours, dès 3 ventes. Sinon, l’offre en français la moins chère sur Cardmarket, relevée automatiquement (Data: ValoTCG) ou par un utilisateur. S’il n’y en a pas, c’est la cote Cardmarket toutes langues, corrigée seulement si au moins 3 boîtes du même type ont une cote française.</p><p style="margin-top:8px">La cote Cardmarket est la moyenne des 7 derniers jours au plus. Aucun de ces prix n’est une garantie de revente.</p></div></details></section>
-      <section><h2>Mes données</h2><p>${session ? 'Ta collection est enregistrée dans ton compte, sauf les photos, qui restent sur ce téléphone.' : 'Ta collection est enregistrée seulement sur ce téléphone.'}</p>
+      <section><h2>Mes données</h2><p>${session ? 'Ta collection est enregistrée dans ton compte. Tes photos restent sur ce téléphone, sauf celles que tu choisis de partager.' : 'Ta collection est enregistrée seulement sur ce téléphone.'}</p>
+      ${peutPartager({ pid: 1 }) ? '<div class="pile"><button class="b" data-act="mesPhotos">Mes photos partagées</button></div>' : ''}
       <details style="margin-top:14px"><summary>Sauvegarde et export</summary><div class="pile"><button class="b" data-act="sauvegarder">Télécharger une sauvegarde</button><label class="b">Restaurer une sauvegarde<input type="file" id="restaurer" accept=".json,application/json"></label><button class="b" data-act="csv">Exporter pour un tableur</button></div></details>
-      ${S ? `<details><summary>Ce qui est partagé</summary><p class="petit" style="padding-bottom:16px">${session ? 'Les codes-barres que tu associes et les cotes françaises que tu saisis servent à tous les utilisateurs.' : 'Avec un compte, les codes-barres que tu associes servent à tous les utilisateurs.'} Jamais tes prix d’achat, ta collection ni ton identifiant.</p></details>` : ''}</section>
+      ${S ? `<details><summary>Ce qui est partagé</summary><p class="petit" style="padding-bottom:16px">${session ? 'Les codes-barres que tu associes, les cotes françaises que tu saisis et les photos que tu choisis de partager servent à tous les utilisateurs.' : 'Avec un compte, les codes-barres que tu associes servent à tous les utilisateurs.'} Jamais tes prix d’achat, ta collection ni ton identifiant.</p></details>` : ''}</section>
       <section><p class="petit">Appli indépendante, non affiliée à Nintendo, The Pokémon Company, Cardmarket ni ValoTCG.</p></section>`;
   },
 };
@@ -293,7 +297,8 @@ const moule = (p) => /^(.+:\s*).+?(\s+(?:mini )?tin)$/i.exec(p[1])?.slice(1).joi
 const modeles = (id) => { const p = parId.get(id), m = p && p[3] === 'tin' && moule(p); return m ? cat.produits.filter((x) => x[3] === 'tin' && moule(x) === m) : []; };
 function quelModele(liste, connu, code) {
   const tri = [...liste].sort((a, b) => (b[0] === connu) - (a[0] === connu) || (a[2] || a[1]).localeCompare(b[2] || b[1], 'fr'));
-  feuille('Quel modèle ?', `<p class="info">Plusieurs modèles existent dans cette série. Regarde le dessin sur ta boîte.</p><ul class="liste" id="res">${tri.map((p) => `<li><button data-pid="${p[0]}"><span class="vign">${dessin(p[3], p[4] || p[2] || p[1], 54)}</span><span><span class="nom">${e((p[2] || p[1]).replace(/^.+?:\s*/, ''))}</span><span class="petit">${e(p[4] || p[1])}</span></span><span class="droite"><b>${p[5] ? eur(p[5]) : 'Sans prix'}</b></span></button></li>`).join('')}</ul><div class="pile"><button class="b" id="autre">C’est un autre item</button></div>`);
+  feuille('Quel modèle ?', `<p class="info">Plusieurs modèles existent dans cette série. Regarde le dessin sur ta boîte.</p><ul class="liste" id="res">${tri.map((p) => `<li><button data-pid="${p[0]}">${vignette(p)}<span><span class="nom">${e((p[2] || p[1]).replace(/^.+?:\s*/, ''))}</span><span class="petit">${e(p[4] || p[1])}</span></span><span class="droite"><b>${p[5] ? eur(p[5]) : 'Sans prix'}</b></span></button></li>`).join('')}</ul><div class="pile"><button class="b" id="autre">C’est un autre item</button></div>`);
+  garnir();
   $('#res').onclick = (ev) => { const b = ev.target.closest('[data-pid]'); if (b) { const p = P(+b.dataset.pid); fiche({ pid: p.id, nom: p.nom, type: p.type, serie: p.serie, code }, true); } };
   $('#autre').onclick = () => chercher(code);
 }
@@ -313,8 +318,8 @@ function chercher(code) {
   const garde = brouillon;
   feuille(code ? 'Quel est cet item ?' : 'Chercher un item', `${code ? `<p class="info">Premier scan du code <b>${e(code)}</b>. Vérifie que ce sont bien les chiffres de la boîte, puis choisis l’item : il sera reconnu tout seul la prochaine fois. <a href="https://www.google.com/search?q=${e(code)}" target="_blank" rel="noopener">Chercher ce code sur le web</a></p>` : ''}
     <input id="qp" type="search" placeholder="ETB, Dracaufeu, nom de la série" aria-label="Nom de l’item" autocomplete="off"><ul class="liste" id="res"></ul><div class="pile"><button class="b" id="alamain">Pas dans la liste : l’ajouter à la main</button></div>`);
-  const voir = () => { const q = $('#qp').value, r = trouver(q); $('#res').innerHTML = r.map((p) => `<li><button data-pid="${p[0]}"><span class="vign">${dessin(p[3], p[4] || p[2] || p[1], 54)}</span><span><span class="nom">${e(p[2] || p[1])}</span><span class="petit">${e(p[2] ? p[1] : TYPES[p[3]])}</span></span><span class="droite"><b>${p[5] ? eur(p[5]) : 'Sans prix'}</b></span></button></li>`).join('') || (q.trim() ? `<li class="vide petit">${cat.produits.length ? 'Aucun résultat. Essaie le nom anglais, ou un seul mot.' : 'Le catalogue n’est pas encore chargé. Ajoute l’item à la main pour l’instant.'}</li>` : ''); };
-  $('#qp').oninput = voir; $('#qp').focus();
+  const voir = () => { const q = $('#qp').value, r = trouver(q); $('#res').innerHTML = r.map((p) => `<li><button data-pid="${p[0]}">${vignette(p)}<span><span class="nom">${e(p[2] || p[1])}</span><span class="petit">${e(p[2] ? p[1] : TYPES[p[3]])}</span></span><span class="droite"><b>${p[5] ? eur(p[5]) : 'Sans prix'}</b></span></button></li>`).join('') || (q.trim() ? `<li class="vide petit">${cat.produits.length ? 'Aucun résultat. Essaie le nom anglais, ou un seul mot.' : 'Le catalogue n’est pas encore chargé. Ajoute l’item à la main pour l’instant.'}</li>` : ''); };
+  let pause; $('#qp').oninput = () => { voir(); clearTimeout(pause); pause = setTimeout(garnir, 500); }; $('#qp').focus();
   const suite = (o) => fiche({ ...(garde ?? {}), ...o, code: code || garde?.code || '' });
   $('#res').onclick = (ev) => { const b = ev.target.closest('[data-pid]'); if (b) { const p = P(+b.dataset.pid); suite({ pid: p.id, nom: p.nom, type: p.type, serie: p.serie }); } };
   $('#alamain').onclick = () => suite({ pid: null, nom: garde?.nom && !garde.pid ? garde.nom : $('#qp').value.trim(), type: garde?.type ?? 'etb', serie: '' });
@@ -327,7 +332,7 @@ function fiche(l, reconnu) {
   brouillon = { ...l }; const p = P(l.pid), magasins = [...new Set(etat.lots.map((x) => x.magasin).filter(Boolean))];
   const ch = (id, n, v, o = '') => `<label>${n}<input id="${id}" value="${e(v ?? '')}" autocomplete="off" ${o}></label>`, dec = (v) => (v == null ? '' : String(v).replace('.', ','));
   feuille(l.id ? 'Modifier' : reconnu ? 'Reconnu !' : 'Nouvel achat', `<form id="fiche" novalidate>${nDeja ? `<p class="info" style="margin-top:0">Tu en as déjà <b>${nDeja}</b>. Cet achat s’ajoutera aux autres.</p>` : ''}
-    ${p ? `<div class="fichehaut" style="margin-bottom:16px"><span>${dessin(l.type, l.serie || l.nom, 84)}</span><div><b>${e(l.nom)}</b><p class="petit">${venteFR(l) ? `Vendu en général : ${eur(venteFR(l).p)}` : coteFR(l) ? `Cote FR : ${eur(coteFR(l).p)}` : p.prix ? `Cardmarket, toutes langues : ${eur(p.prix)}` : 'Pas encore de prix de marché'}</p><button type="button" id="changer" style="background:none;border:0;padding:0;text-decoration:underline;color:var(--accent)">Ce n’est pas le bon item</button></div></div>` : ''}
+    ${p ? `<div class="fichehaut" style="margin-bottom:16px"><span data-vig="${photos.has(l.id) ? 0 : p.id}">${visuel(l, 84)}</span><div><b>${e(l.nom)}</b><p class="petit">${venteFR(l) ? `Vendu en général : ${eur(venteFR(l).p)}` : coteFR(l) ? `Cote FR : ${eur(coteFR(l).p)}` : p.prix ? `Cardmarket, toutes langues : ${eur(p.prix)}` : 'Pas encore de prix de marché'}</p><button type="button" id="changer" style="background:none;border:0;padding:0;text-decoration:underline;color:var(--accent)">Ce n’est pas le bon item</button></div></div>` : ''}
     <div class="grille">${p ? '' : `<div class="large">${ch('f-nom', 'Nom de l’item', l.nom, 'required')}</div><label class="large">Type<select id="f-type">${Object.entries(TYPES).map(([k, n]) => `<option value="${k}" ${k === l.type ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`}
     ${ch('f-prix', 'Prix payé l’unité', dec(l.prix), 'inputmode="decimal" placeholder="54,99"')}${ch('f-qte', 'Quantité', l.qte ?? 1, 'inputmode="numeric"')}
     ${ch('f-date', 'Date d’achat', l.date ?? jour(), 'type="date"')}${ch('f-mag', 'Magasin', l.magasin, 'list="mags"')}<datalist id="mags">${magasins.map((m) => `<option value="${e(m)}">`).join('')}</datalist>
@@ -337,9 +342,9 @@ function fiche(l, reconnu) {
     <div class="large">${ch('f-code', 'Code-barres (les chiffres sous les barres)', l.code, 'inputmode="numeric" placeholder="13 chiffres"')}</div>
     <div class="large">${ch('f-man', p ? 'Forcer ma propre valeur' : 'Valeur estimée l’unité', dec(l.manuel), 'inputmode="decimal"')}</div>
     ${p && !francais(l) ? `<div class="large">${ch('f-vu', 'Prix constaté dans ma langue', '', 'inputmode="decimal"')}<p class="petit" id="vu-aide">${l.ajust != null ? `Écart actuel : ${pctTxt(l.ajust)}.` : 'Tape le prix vu sur Cardmarket : Scellix garde l’écart et suit le marché.'}</p></div><input type="hidden" id="f-aj" value="${e(dec(l.ajust))}">` : ''}
-    <label class="large b" style="display:flex">${photos.has(l.id) ? 'Changer la photo' : 'Ajouter une photo'}<input type="file" id="f-photo" accept="image/*"></label><label class="large">Note<textarea id="f-note" rows="2">${e(l.note)}</textarea></label></div></details>
+    <label class="large b" style="display:flex">${photos.has(l.id) ? 'Changer la photo' : 'Ajouter une photo'}<input type="file" id="f-photo" accept="image/*"></label><label class="large coche" id="z-part" ${peutPartager(l) && photos.has(l.id) ? '' : 'hidden'}><input type="checkbox" id="f-part" ${partages.get(l.pid)?.m ? 'checked' : ''}><span>Partager cette photo avec tous les utilisateurs</span></label><label class="large">Note<textarea id="f-note" rows="2">${e(l.note)}</textarea></label></div></details>
     <p class="info" id="err" role="alert" hidden></p><div class="pile"><button class="b fort">${l.id ? 'Enregistrer' : 'Ranger dans la vitrine'}</button></div></form>`);
-  let photo; $('#f-photo').onchange = async (ev) => { const f = ev.target.files[0]; if (!f) return; try { photo = await reduire(f); ev.target.parentElement.firstChild.textContent = 'Photo prête'; } catch { toast('Cette photo n’a pas pu être lue.'); } };
+  garnir(); let photo; $('#f-photo').onchange = async (ev) => { const f = ev.target.files[0]; if (!f) return; try { photo = await reduire(f); ev.target.parentElement.firstChild.textContent = 'Photo prête'; $('#z-part').hidden = !peutPartager(l); } catch { toast('Cette photo n’a pas pu être lue.'); } };
   if ($('#f-vu')) $('#f-vu').oninput = () => { const v = nombre($('#f-vu').value); if (!(v > 0)) return; const a = Math.round((v / p.prix - 1) * 1000) / 10; $('#f-aj').value = dec(a); $('#vu-aide').textContent = `Ajustement : ${pctTxt(a)} par rapport au marché toutes langues (${eur(p.prix)}).`; };
   if ($('#changer')) $('#changer').onclick = () => { brouillon = { ...l, ...saisie() }; chercher(brouillon.code); };
   const val = (id) => $('#' + id)?.value.trim() ?? '';
@@ -353,9 +358,11 @@ function fiche(l, reconnu) {
     const lot = { statut: 'scelle', ...l, ...s, code, nom, type: p ? l.type : val('f-type'), id: l.id ?? uid(), pid: p ? l.pid : l.pid ?? null };
     const i = etat.lots.findIndex((x) => x.id === lot.id); if (i < 0) etat.lots.push(lot); else etat.lots[i] = lot;
     if (lot.pid) for (const x of etat.lots) if (x.pid === lot.pid && (x.langue || 'Français') === (lot.langue || 'Français')) { x.ajust = lot.ajust; if (x.statut === 'scelle') x.cible = lot.cible; }
+    const part = $('#z-part').hidden ? null : $('#f-part').checked;
     if (l.code && l.code !== lot.code) { delete etat.codes[l.code]; if (etat.envoyes) delete etat.envoyes[l.code]; }
     if (lot.code) etat.codes[lot.code] = lot.pid ?? { nom: lot.nom, type: lot.type };
     if (photo) try { await ecrireKv('photo:' + lot.id, photo); photos.set(lot.id, URL.createObjectURL(photo)); } catch { toast('La photo n’a pas pu être enregistrée.'); }
+    if (part && (photo || !partages.get(lot.pid)?.m)) partagerPhoto(lot).catch(() => toast('La photo n’a pas pu être partagée. Réessaie depuis la fiche.')); else if (part === false && partages.get(lot.pid)?.m) retirerPhoto(lot.pid).catch(() => toast('La photo est encore partagée : réessaie plus tard.'));
     await sauver(); navigator.storage?.persist?.().catch(() => {}); dlg.close(); await chargerHist(); neuf = l.id ? null : lot.id; afficher(l.id ? vue : 'coffre', !l.id); neuf = null; if (l.id) guetterCibles(); else setTimeout(guetterCibles, 1600); toast(l.id ? 'Modifié.' : nDeja ? `Ajouté : tu en as maintenant ${nDeja + lot.qte}.` : 'Rangé dans la vitrine.');
   };
 }
@@ -428,13 +435,14 @@ const nouvelAchat = (l) => ({ pid: l.pid, nom: l.nom, type: l.type, serie: l.ser
 function groupe(cle) {
   const lots = etat.lots.filter((l) => cleGroupe(l) === cle); if (!lots.length) return; if (lots.length === 1) return detail(lots[0].id);
   const g = resume(lots), l = g.tete, d = g.val - g.cout, h = hist.get(l.pid) ?? [], ouvert = l.statut === 'ouvert';
-  feuille(l.nom, `<div class="fichehaut"><span>${photos.has(l.id) ? `<img src="${photos.get(l.id)}" alt="Ma photo">` : dessin(l.type, l.serie || l.nom, 112)}</span><div><p class="prix">${ouvert ? 'Ouverts' : g.connu ? eur(g.val) : 'Sans prix'}</p>${ouvert || !g.connu ? '' : `<b class="${cls(d)}">${signe(d)}${pct(d, g.cout)}</b>`}<p>${g.qte} exemplaires, payés ${eur(g.cout / g.qte)} en moyenne</p>${ouvert || l.statut === 'vendu' ? '' : `<p class="petit">${e(origine(l))}</p>`}</div></div>
+  feuille(l.nom, `<div class="fichehaut"><span>${photoDe(l) ? `<img src="${photoDe(l)}" alt="${photos.has(l.id) ? 'Ma photo' : 'Photo partagée'}">` : dessin(l.type, l.serie || l.nom, 112)}</span><div><p class="prix">${ouvert ? 'Ouverts' : g.connu ? eur(g.val) : 'Sans prix'}</p>${ouvert || !g.connu ? '' : `<b class="${cls(d)}">${signe(d)}${pct(d, g.cout)}</b>`}<p>${g.qte} exemplaires, payés ${eur(g.cout / g.qte)} en moyenne</p>${ouvert || l.statut === 'vendu' ? '' : `<p class="petit">${e(origine(l))}</p>`}</div></div>
+    ${lienPhoto(l)}
     ${h.length > 1 ? '<h3 style="margin-top:20px">Prix du marché à l’unité</h3><svg class="graph" role="img" aria-label="Prix du marché dans le temps"></svg><p class="lu"></p>' : ''}
     ${l.statut === 'scelle' ? blocCote(l) : ''}
     <h3 style="margin-top:20px">Mes ${lots.length} achats</h3><p class="petit">Touche un achat pour le modifier, le vendre ou l’ouvrir.</p><ul class="liste">${g.lots.map((x) => `<li><button data-lot="${e(x.id)}" style="grid-template-columns:minmax(0,1fr) auto"><span><span class="nom">${x.qte} × ${eur(x.prix)}</span><span class="petit">${dateFr(x.date)}${x.magasin ? ', ' + e(x.magasin) : ''}</span></span><span class="droite"><b>${eur(cout(x))}</b></span></button></li>`).join('')}</ul>
     <div class="pile">${l.statut === 'scelle' ? boutonEbay(l) : ''}<button class="b fort" id="encore">Ajouter un achat</button></div>`);
   if (h.length > 1) graphe($('.graph', corps), $('.lu', corps), h, false);
-  brancherCote(l, () => groupe(cle));
+  brancherCote(l, () => groupe(cle)); brancherPhoto(l, () => groupe(cle));
   $('#encore').onclick = () => fiche(nouvelAchat(l), true);
 }
 
@@ -442,13 +450,14 @@ function groupe(cle) {
 function detail(id) {
   const l = etat.lots.find((x) => x.id === id); if (!l) return; const p = P(l.pid), v = l.statut === 'vendu' ? l.venteU * l.qte : valeur(l), g = v == null ? null : v - cout(l), h = hist.get(l.pid) ?? [];
   const r = (a, b) => (b == null || b === '' ? '' : `<dt>${a}</dt><dd>${b}</dd>`);
-  feuille(l.nom, `<div class="fichehaut"><span>${photos.has(l.id) ? `<img src="${photos.get(l.id)}" alt="Ma photo">` : dessin(l.type, l.serie || l.nom, 112)}</span><div>${l.statut === 'ouvert' ? '<p class="prix">Ouvert</p>' : `<p class="prix">${v == null ? 'Sans prix' : eur(v)}</p>${g == null ? '' : `<b class="${cls(g)}">${signe(g)}${pct(g, cout(l))}</b>`}<p class="petit">${l.statut === 'vendu' ? `Vendu le ${dateFr(l.venteDate)}` : e(origine(l))}</p>`}</div></div>
+  feuille(l.nom, `<div class="fichehaut"><span>${photoDe(l) ? `<img src="${photoDe(l)}" alt="${photos.has(l.id) ? 'Ma photo' : 'Photo partagée'}">` : dessin(l.type, l.serie || l.nom, 112)}</span><div>${l.statut === 'ouvert' ? '<p class="prix">Ouvert</p>' : `<p class="prix">${v == null ? 'Sans prix' : eur(v)}</p>${g == null ? '' : `<b class="${cls(g)}">${signe(g)}${pct(g, cout(l))}</b>`}<p class="petit">${l.statut === 'vendu' ? `Vendu le ${dateFr(l.venteDate)}` : e(origine(l))}</p>`}</div></div>
+    ${lienPhoto(l)}
     ${h.length > 1 ? '<h3 style="margin-top:20px">Prix du marché à l’unité</h3><svg class="graph" role="img" aria-label="Prix du marché dans le temps"></svg><p class="lu"></p>' : ''}
     ${l.statut === 'scelle' ? blocCote(l) : ''}
     <dl>${r('Payé', `${l.qte} × ${eur(l.prix)}`)}${r('Acheté le', dateFr(l.date))}${r('Magasin', e(l.magasin))}${r('Langue', e(l.langue))}${r('Type', TYPES[l.type])}${r('Série', e(l.serie))}${p?.prix ? r('Cardmarket du jour, toutes langues', eur(p.prix)) : ''}${p?.bas > (p?.prix ?? 0) * 0.5 ? r('Offre la plus basse, toutes langues', eur(p.bas)) : ''}${(() => { const t = tendance7(l.pid); return t && t.j ? r(`Tendance ${t.j} jour${t.j > 1 ? 's' : ''}`, `<span class="${cls(t.v)}">${t.v > 0 ? '+' : ''}${t.v.toFixed(1).replace('.', ',')} %</span>`) : ''; })()}${l.statut === 'scelle' && l.cible > 0 ? r('Prix cible', `${eur(l.cible)}${cibleAtteinte(l) ? ' (atteint)' : ''}`) : ''}${l.venteBrut != null ? r('Prix de vente', `${l.qte} × ${eur(l.venteBrut)}`) + r('Port et frais', eur(l.frais || 0)) : ''}${r('Code-barres', e(l.code))}${r('Note', e(l.note))}</dl>
     <div class="pile">${l.statut === 'scelle' ? '<div class="duo"><button class="b fort" id="vendre">Vendre</button><button class="b" id="ouvrir">Je l’ai ouvert</button></div>' + boutonEbay(l) : '<button class="b" id="remettre">Remettre en scellé</button>'}<div class="duo"><button class="b" id="modifier">Modifier</button><button class="b" id="encore">Ajouter un achat</button></div>${l.pid && !francais(l) ? `<a class="b" target="_blank" rel="noopener" href="${lienCM(l)}">Voir sur Cardmarket</a>` : ''}<button class="b sobre danger" id="supprimer">Supprimer</button></div>`);
   if (h.length > 1) graphe($('.graph', corps), $('.lu', corps), h, false);
-  brancherCote(l, () => detail(id));
+  brancherCote(l, () => detail(id)); brancherPhoto(l, () => detail(id));
   const fin = async (t, avant) => { await sauver(); dlg.close(); afficher(); toast(t, 'Annuler', async () => { etat.lots = avant; await sauver(); afficher(); }); }, copie = () => structuredClone(etat.lots);
   const sortir = (n, champs) => { if (n === l.qte) Object.assign(l, champs); else { l.qte -= n; etat.lots.push({ ...l, id: uid(), qte: n, ...champs }); } };
   $('#modifier').onclick = () => fiche(l);
@@ -546,7 +555,7 @@ async function faireSynchro() {
   } catch (x) {
     if (x.statut === 401 && encore() && !session.expiree && !retente) { retente = true; session.exp = 0; await jeton().catch(() => {}); if (encore() && !session.expiree) { refaire = true; return false; } } // accès révoqué : un seul renouvellement
     etatSynchro = session?.expiree ? 'Session expirée : reconnecte-toi.' : x.statut ? 'La synchronisation a échoué, nouvel essai plus tard.' : 'Hors ligne : la synchronisation reprendra toute seule.'; majCompte(); return false; }
-  majCompte(); return true;
+  majCompte(); photosDesItems(); return true;
 }
 const majCompte = () => { const z = $('#etat-synchro'); if (z) z.textContent = etatSynchro; };
 async function envoyerCodes(qui) {
@@ -562,6 +571,67 @@ async function envoyerCotes(qui) {
 async function chargerCotes() {
   if (!S) return; await chargerVentes(); try { const tous = {}; let apres = 0; for (let k = 0; k < 10; k++) { const r = await api('/rest/v1/rpc/lire_cotes', { methode: 'POST', corps: { apres } }); for (const { i, p, d, s } of r) if (Number.isInteger(i) && coteValide({ p: +p, d })) tous[i] = { p: +p, d, s: s === 'v' ? 'v' : 'm' }; if (r.length < 1000) break; apres = r.at(-1).i; } cotesCommunes = tous; await ecrireKv('cotesCommunes', tous); if (!dlg.open && !mom.open) { afficher(); guetterCibles(); } } catch { /* la copie locale suffit */ }
 }
+/* photos partagées : rien ne part sans un geste explicite, photo par photo */
+const peutPartager = (l) => !!(S && session && !session.expiree && l.pid), vusPhotos = new Map();
+const appelPhoto = async (f, corps) => api('/rest/v1/rpc/' + f, { methode: 'POST', jeton: await jeton(), corps, delai: 30000 });
+const enBlob = (b64) => new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type: 'image/jpeg' });
+async function garderPartage(pid, f, m, b) { partages.set(pid, { f, m, url: URL.createObjectURL(b) }); vusPhotos.set(pid, Date.now()); await ecrireKv('part:' + pid, { f, m, b }).catch(() => {}); }
+async function oublierPartage(pid) { partages.delete(pid); await ecrireKv('part:' + pid, undefined).catch(() => {}); }
+async function chargerPhotos(pids) {
+  const voulus = [...new Set(pids)].filter((p) => p > 0 && !(Date.now() - (vusPhotos.get(p) ?? 0) < 6e5)).slice(0, 200); if (!S || !voulus.length) return false;
+  let change = false; const qui = session?.uid;
+  try {
+    const j = session && !session.expiree ? await jeton() : undefined, r = new Map((await api('/rest/v1/rpc/lire_photos', { methode: 'POST', jeton: j, corps: { pids: voulus } })).map((x) => [x.i, x])), file = [];
+    if (session?.uid !== qui) return false;
+    for (const pid of voulus) { const n = r.get(pid), a = partages.get(pid); vusPhotos.set(pid, Date.now()); if (!n) { if (a) { await oublierPartage(pid); change = true; } } else if (a?.f === n.f) a.m = n.m; else file.push(n); }
+    await Promise.all([0, 1, 2, 3].map(async () => { for (let n; (n = file.shift());) try { const b = await api('/rest/v1/rpc/lire_photo', { methode: 'POST', jeton: j, corps: { photo: n.f }, delai: 30000 }); if (b && session?.uid === qui) { await garderPartage(n.i, n.f, n.m, enBlob(b)); change = true; } } catch { vusPhotos.delete(n.i); } }));
+  } catch { /* hors ligne : les photos déjà reçues restent */ }
+  return change;
+}
+async function garnir() {
+  const z = $$('[data-vig]', corps).filter((x) => +x.dataset.vig).slice(0, 24); await chargerPhotos(z.map((x) => +x.dataset.vig));
+  for (const x of z) { const q = partages.get(+x.dataset.vig); if (q && x.isConnected && !$('img', x)) x.innerHTML = `<img src="${q.url}" alt="">`; }
+}
+const photosDesItems = () => chargerPhotos(etat.lots.map((l) => l.pid)).then((c) => { if (c && !dlg.open && !mom.open) afficher(); });
+async function partagerPhoto(l) {
+  const src = await lireKv('photo:' + l.id); if (!src) throw new Error('photo');
+  let b = await reduire(src, 640); if (b.size > 190000) b = await reduire(src, 420);
+  const f = await appelPhoto('partager_photo', { item: l.pid, image: (await enTexte(b)).split(',')[1] }); await garderPartage(l.pid, f, true, b);
+}
+async function retirerPhoto(pid) { await appelPhoto('retirer_photo', { item: pid }); await oublierPartage(pid); vusPhotos.delete(pid); }
+const lienPhoto = (l) => { const q = partages.get(l.pid); return !peutPartager(l) || (!q && !photos.has(l.id)) ? '' : `<button class="lien" id="lienphoto">${q?.m ? 'Ne plus partager ma photo' : photos.has(l.id) ? 'Partager ma photo avec tout le monde' : 'Signaler cette photo'}</button>`; };
+function brancherPhoto(l, apres) {
+  const b = $('#lienphoto'); if (!b) return;
+  b.onclick = async () => {
+    const q = partages.get(l.pid), titre = $('.tete'), dire = (t, a, f) => { if ($('.tete') === titre) apres(); toast(t, a, f); }; b.disabled = true;
+    try {
+      if (q?.m) { await retirerPhoto(l.pid); dire('Ta photo n’est plus partagée.'); }
+      else if (photos.has(l.id)) { await partagerPhoto(l); dire('Photo partagée.', 'Annuler', () => retirerPhoto(l.pid).then(() => toast('Ta photo n’est plus partagée.')).catch(() => toast('Ça n’a pas marché. Retire-la dans Réglages.'))); }
+      else { await appelPhoto('signaler_photo', { f: q.f }); await oublierPartage(l.pid); vusPhotos.delete(l.pid); dire('Photo signalée : tu ne la verras plus.'); afficher(); }
+    } catch { b.disabled = false; toast('Ça n’a pas marché. Vérifie ta connexion.'); }
+  };
+}
+// Photos déjà prises : on les passe en revue une par une.
+async function aProposer() { const non = new Set(await lireKv('photosNon').catch(() => null) ?? []), m = new Map(); for (const l of etat.lots) if (l.pid && photos.has(l.id) && !partages.get(l.pid)?.m && !non.has(l.pid) && !m.has(l.pid)) m.set(l.pid, l); return [...m.values()]; }
+async function mesPhotos() {
+  feuille('Mes photos partagées', '<p class="petit">Chargement…</p>'); const titre = $('.tete');
+  let r; try { r = await appelPhoto('mes_photos', {}); } catch { if ($('.tete') === titre) feuille('Mes photos partagées', '<p class="info">Impossible de charger la liste. Vérifie ta connexion.</p>'); return; }
+  const miens = new Set(r.map((x) => x.i)); for (const [pid, q] of partages) q.m = miens.has(pid); for (const i of miens) if (!partages.get(i)?.m) vusPhotos.delete(i);
+  await chargerPhotos([...miens]); const reste = await aProposer(); if ($('.tete') !== titre) return;
+  feuille('Mes photos partagées', `${reste.length ? `<p>Tu as ${reste.length} photo${reste.length > 1 ? 's' : ''} d’item pas encore partagée${reste.length > 1 ? 's' : ''}. Tu décides pour chacune.</p><div class="pile"><button class="b fort" id="trier">Choisir les photos à partager</button></div>` : ''}
+    ${r.length ? `<ul class="liste" style="margin-top:14px">${r.map(({ i }) => { const p = P(i), q = partages.get(i); return `<li class="parta"><span class="vign">${q ? `<img src="${q.url}" alt="">` : ''}</span><span class="nom">${e(p?.nom ?? 'Item')}</span><button class="b" data-retirer="${i}">Retirer</button></li>`; }).join('')}</ul>` : `<p class="petit" style="margin-top:14px">${reste.length ? 'Aucune photo partagée pour l’instant.' : 'Aucune photo partagée. Ajoute une photo à un item avec « Modifier », puis partage-la depuis sa fiche.'}</p>`}`);
+  if ($('#trier')) $('#trier').onclick = () => trierPhotos(reste);
+  corps.querySelectorAll('[data-retirer]').forEach((b) => (b.onclick = async () => { b.disabled = true; try { await retirerPhoto(+b.dataset.retirer); b.closest('li').remove(); toast('Ta photo n’est plus partagée.'); } catch { b.disabled = false; toast('Ça n’a pas marché. Vérifie ta connexion.'); } }));
+}
+function trierPhotos(file) {
+  let i = 0, n = 0; const suivant = () => {
+    if (i >= file.length) { dlg.close(); return toast(n ? `${n} photo${n > 1 ? 's' : ''} partagée${n > 1 ? 's' : ''}.` : 'Aucune photo partagée.'); }
+    const l = file[i]; feuille(`Photo ${i + 1} sur ${file.length}`, `<img class="grande" src="${photos.get(l.id)}" alt="Ma photo"><p style="margin-top:12px"><b>${e(l.nom)}</b></p><p class="petit">Si tu la partages, tous ceux qui ouvrent Scellix pourront la voir. Vérifie qu’on ne voit rien de personnel autour de la boîte.</p><div class="pile"><button class="b fort" id="oui">Partager</button><button class="b" id="non">Garder pour moi</button></div>`);
+    $('#oui').onclick = async () => { const b = $('#oui'), titre = $('.tete'); b.disabled = $('#non').disabled = true; b.textContent = 'Envoi…'; try { await partagerPhoto(l); n++; i++; if ($('.tete') === titre && dlg.open) suivant(); } catch { b.disabled = $('#non').disabled = false; b.textContent = 'Partager'; toast('L’envoi a échoué. Réessaie.'); } };
+    $('#non').onclick = async () => { const a = new Set(await lireKv('photosNon').catch(() => null) ?? []); a.add(l.pid); await ecrireKv('photosNon', [...a]).catch(() => {}); i++; suivant(); };
+  };
+  suivant();
+}
 async function chargerVentes() {
   if (!S) return; try { const tous = {}; let apres = 0; for (let k = 0; k < 10; k++) { const r = await api('/rest/v1/rpc/lire_ventes', { methode: 'POST', corps: { apres } }); for (const { i, p, n, d } of r) if (Number.isInteger(i) && Number.isInteger(n) && n >= 3 && coteValide({ p: +p, d })) tous[i] = { p: +p, n, d }; if (r.length < 1000) break; apres = r.at(-1).i; } ventesCommunes = tous; await ecrireKv('ventesCommunes', tous); } catch { /* la copie locale suffit */ }
 }
@@ -575,6 +645,7 @@ async function chargerEtat() {
   const lu = await lireKv(cleEtat()); etat = { ...neufEtat(), ...(lu ?? {}) };
   if (lu && !(lu.v >= 2)) { for (const l of etat.lots) if (l.ajust === 0) l.ajust = null; etat.v = 2; }
   for (const l of etat.lots) { l.m ??= 1; if (francais(l)) l.ajust = null; if (!photos.has(l.id)) { const b = await lireKv('photo:' + l.id).catch(() => null); if (b) photos.set(l.id, URL.createObjectURL(b)); } }
+  vusPhotos.clear(); partages.clear(); for (const pid of new Set(etat.lots.map((l) => l.pid))) if (pid) { const q = await lireKv('part:' + pid).catch(() => null); if (q?.b) partages.set(pid, { f: q.f, m: !!session && q.m, url: URL.createObjectURL(q.b) }); }
   memoriser();
 }
 const blocCompte = () => (!S ? '' : `<section><h2>Mon compte</h2>${session ? `<p>Connecté : <b>${e(session.pseudo)}</b></p><p class="petit" id="etat-synchro" role="status">${e(session.expiree ? 'Session expirée : reconnecte-toi.' : etatSynchro || 'Synchronisation…')}</p>${session.expiree ? '<div class="pile"><button class="b fort" data-act="connexion">Se reconnecter</button></div>' : ''}<details style="margin-top:14px"><summary>Gérer mon compte</summary><div class="pile">${session.expiree ? '' : '<button class="b" data-act="motdepasse">Changer le mot de passe</button>'}<button class="b" data-act="deconnexion">Se déconnecter</button><button class="b danger" data-act="supprimerCompte">Supprimer le compte</button></div></details>` : '<p>Retrouve ta collection sur tous tes appareils, avec les cotes françaises de tes items.</p><div class="pile"><button class="b fort" data-act="inscription">Créer un compte</button><button class="b" data-act="connexion">J’ai déjà un compte</button></div>'}</section>`);
@@ -613,14 +684,14 @@ function motdepasse() {
   });
 }
 function supprimerCompte() {
-  formulaire('Supprimer le compte', `<p class="large">Ton compte et la collection enregistrée en ligne seront effacés définitivement. Ta collection restera sur ce téléphone.</p>${champMdp('c-old', 'Mot de passe', 'current-password')}`, 'Supprimer définitivement', async () => {
+  formulaire('Supprimer le compte', `<p class="large">Ton compte, la collection enregistrée en ligne et tes photos partagées seront effacés définitivement. Ta collection restera sur ce téléphone.</p>${champMdp('c-old', 'Mot de passe', 'current-password')}`, 'Supprimer définitivement', async () => {
     const d = await seConnecter(session.pseudo, $('#c-old').value), cle = cleEtat(); await api('/rest/v1/rpc/supprimer_mon_compte', { methode: 'POST', jeton: d.access_token, corps: {} });
     clearTimeout(attente); const garde = { ...etat, envoyes: {}, cotesEnvoyees: {}, sup: {} }, inv = await lireKv('etat'); session = null; await ecrireKv('session', undefined); etat = garde; if (inv?.lots?.length) fusionner(inv); await ranger(); await ecrireKv(cle, undefined); await chargerEtat(); dlg.close(); afficher('reglages', true); toast('Compte supprimé.');
   }, 'danger');
 }
 
 /* ---------- événements ---------- */
-const ACT = { toutvoir() { toutVoir = true; const n = $$('#items li').length; listeItems(); $$('#items button')[n]?.focus({ preventScroll: true }); }, tour, fermerMoment: () => mom.close(), inscription: () => connexion(true), connexion: () => connexion(false), deconnexion, motdepasse, supprimerCompte,  scan, chercher: () => chercher(), fermer: () => dlg.close(), sauvegarder, csv };
+const ACT = { toutvoir() { toutVoir = true; const n = $$('#items li').length; listeItems(); $$('#items button')[n]?.focus({ preventScroll: true }); }, tour, fermerMoment: () => mom.close(), inscription: () => connexion(true), connexion: () => connexion(false), deconnexion, motdepasse, supprimerCompte, mesPhotos, scan, chercher: () => chercher(), fermer: () => dlg.close(), sauvegarder, csv };
 document.addEventListener('click', (ev) => {
   const b = ev.target.closest('button'); if (!b) return;
   if (b.id === 'ajouter') scan(); else if (b.dataset.vue) afficher(b.dataset.vue, true); else if (b.dataset.act) ACT[b.dataset.act](); else if (b.dataset.groupe) groupe(b.dataset.groupe); else if (b.dataset.lot) detail(b.dataset.lot);
@@ -647,8 +718,8 @@ async function catalogue() {
 try { if (S) session = await lireKv('session') ?? null; await chargerEtat(); } catch { base = null; etat = neufEtat(); }
   await catalogue();
   if (cat.demo) { $('#demo').hidden = false; if (!etat.lots.length) etat.lots = structuredClone(cat.demo); }
-  afficher('coffre'); await chargerHist(); if (!dlg.open && vue === 'coffre') afficher(); guetterCibles(); chargerCodes(); chargerCotes(); synchro();
-  addEventListener('online', () => synchro()); document.addEventListener('visibilitychange', () => { if (!document.hidden) { synchro(); chargerCotes(); } });
+  afficher('coffre'); await chargerHist(); if (!dlg.open && vue === 'coffre') afficher(); guetterCibles(); chargerCodes(); chargerCotes(); synchro(); photosDesItems();
+  addEventListener('online', () => synchro()); document.addEventListener('visibilitychange', () => { if (!document.hidden) { synchro(); chargerCotes(); photosDesItems(); } });
   if (!cat.demo && 'serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
   let vu = jour(); document.addEventListener('visibilitychange', async () => { if (document.hidden || jour() === vu) return; vu = jour(); hist.clear(); await catalogue(); await chargerHist(); if (!dlg.open) afficher(); guetterCibles(); });
 })();
