@@ -234,7 +234,7 @@ async function lireImage(c, rapide) {
 function scan() {
   brouillon = null;
   feuille('Scanner un item', `<div class="cam"><video playsinline muted></video><p>Place le code-barres dans le cadre</p></div><p class="info" id="aide" hidden></p>
-    <div class="pile"><label class="b">Prendre le code en photo<input type="file" id="photocode" accept="image/*" capture="environment"></label><form id="fcode" class="filtres" style="grid-template-columns:minmax(0,1fr) auto"><input id="code" inputmode="numeric" autocomplete="off" placeholder="Ou tape les chiffres" aria-label="Chiffres du code-barres"><button class="b fort">Valider</button></form><button class="b" data-act="chercher">Chercher par nom</button></div>`);
+    <div class="pile"><label class="b">Prendre le code en photo<input type="file" id="photocode" accept="image/*" capture="environment"></label><form id="fcode" class="filtres" style="grid-template-columns:minmax(0,1fr) auto"><input id="code" inputmode="numeric" autocomplete="off" placeholder="Ou tape les 13 chiffres" aria-label="Chiffres du code-barres"><button class="b fort">Valider</button></form><button class="b" data-act="chercher">Chercher par nom</button></div>`);
   camera();
 }
 async function camera() {
@@ -246,6 +246,7 @@ async function camera() {
   if (fini) return flux.getTracks().forEach((t) => t.stop());
   v.srcObject = flux; await v.play().catch(() => {});
   const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true });
+  setTimeout(() => { if (!fini) aide('Le film plastique gêne la lecture ? Incline un peu la boîte, ou tape les chiffres écrits sous le code-barres.'); }, 6000);
   while (!fini) {
     if (v.videoWidth) { c.width = v.videoWidth; c.height = v.videoHeight; x.drawImage(v, 0, 0); let k = null; try { k = await lireImage(c, true); } catch { aide('Le lecteur n’a pas pu se charger. Vérifie ta connexion ou tape les chiffres.'); return arret(); } if (k && !fini) { arret(); navigator.vibrate?.(60); return trouve(k); } }
     await new Promise((f) => setTimeout(f, 180));
@@ -287,22 +288,25 @@ function fiche(l, reconnu) {
     ${ch('f-date', 'Date d’achat', l.date ?? jour(), 'type="date"')}${ch('f-mag', 'Magasin', l.magasin, 'list="mags"')}<datalist id="mags">${magasins.map((m) => `<option value="${e(m)}">`).join('')}</datalist>
     <label>Langue<select id="f-lang">${LANGUES.map((x) => `<option ${x === (l.langue ?? 'Français') ? 'selected' : ''}>${x}</option>`).join('')}</select></label>${p ? ch('f-aj', 'Ajuster le prix (%)', dec(l.ajust), 'inputmode="text" placeholder="ex. 10 ou -15"') : ''}${p?.prix ? `<div class="large">${ch('f-vu', 'Prix constaté dans ma langue (facultatif)', '', 'inputmode="decimal"')}<p class="petit" id="vu-aide">Tape le prix vu sur Cardmarket pour ta langue : l’ajustement se calcule tout seul.</p></div>` : ''}
     <div class="large">${ch('f-man', p ? 'Forcer ma propre valeur (facultatif)' : 'Valeur estimée l’unité (facultatif)', dec(l.manuel), 'inputmode="decimal"')}</div>
+    <div class="large">${ch('f-code', 'Code-barres (les chiffres sous les barres)', l.code, 'inputmode="numeric" placeholder="13 chiffres"')}</div>
     <div class="large">${ch('f-cible', 'Prix cible de revente l’unité (facultatif)', dec(l.cible), 'inputmode="decimal" placeholder="ex. 180"')}</div>
     <label class="large b" style="display:flex">${photos.has(l.id) ? 'Changer la photo' : 'Ajouter une photo'}<input type="file" id="f-photo" accept="image/*"></label><label class="large">Note<textarea id="f-note" rows="2">${e(l.note)}</textarea></label></div>
     <p class="info" id="err" role="alert" hidden></p><div class="pile"><button class="b fort">${l.id ? 'Enregistrer' : 'Ranger dans la vitrine'}</button></div></form>`);
   let photo; $('#f-photo').onchange = async (ev) => { const f = ev.target.files[0]; if (!f) return; try { photo = await reduire(f); ev.target.parentElement.firstChild.textContent = 'Photo prête'; } catch { toast('Cette photo n’a pas pu être lue.'); } };
   if ($('#f-vu')) $('#f-vu').oninput = () => { const v = nombre($('#f-vu').value); if (!(v > 0)) return; const a = Math.round((v / p.prix - 1) * 1000) / 10; $('#f-aj').value = dec(a); $('#vu-aide').textContent = `Ajustement : ${pctTxt(a)} par rapport au marché toutes langues (${eur(p.prix)}).`; };
-  if ($('#changer')) $('#changer').onclick = () => { const c = l.code; brouillon = { ...l, ...saisie() }; chercher(c); };
+  if ($('#changer')) $('#changer').onclick = () => { brouillon = { ...l, ...saisie() }; chercher(brouillon.code); };
   const val = (id) => $('#' + id)?.value.trim() ?? '';
-  const saisie = () => ({ prix: nombre(val('f-prix')), qte: Math.trunc(nombre(val('f-qte')) ?? 0), date: val('f-date'), magasin: val('f-mag'), langue: val('f-lang'), ajust: nombre(val('f-aj')), manuel: nombre(val('f-man')), cible: nombre(val('f-cible')), note: val('f-note') });
+  const saisie = () => ({ prix: nombre(val('f-prix')), qte: Math.trunc(nombre(val('f-qte')) ?? 0), date: val('f-date'), magasin: val('f-mag'), langue: val('f-lang'), ajust: nombre(val('f-aj')), manuel: nombre(val('f-man')), cible: nombre(val('f-cible')), note: val('f-note'), code: nettoyer(val('f-code')) ?? l.code ?? '' });
   $('#fiche').onsubmit = async (ev) => {
-    ev.preventDefault(); $('#err').hidden = true; const s = saisie(), nom = p ? l.nom : val('f-nom'), err = (t, id) => { const z = $('#err'); z.textContent = t; z.hidden = false; $('#' + id).focus(); };
+    ev.preventDefault(); $('#err').hidden = true; const { code: _, ...s } = saisie(), nom = p ? l.nom : val('f-nom'), err = (t, id) => { const z = $('#err'); z.textContent = t; z.hidden = false; $('#' + id).focus(); };
     if (!nom) return err('Donne un nom à l’item.', 'f-nom'); if (s.prix == null || s.prix < 0) return err('Indique le prix payé (0 si c’est un cadeau).', 'f-prix');
     if (!(s.qte >= 1 && s.qte < 10000)) return err('La quantité doit être d’au moins 1.', 'f-qte'); if (!/^\d{4}-\d\d-\d\d$/.test(s.date) || s.date > jour()) return err('Vérifie la date d’achat.', 'f-date');
+    const tape = val('f-code'), code = tape ? nettoyer(tape) : ''; if (code == null) return err('Ce code-barres contient une erreur : vérifie les chiffres, ou laisse vide.', 'f-code');
     if (s.ajust != null && s.ajust <= -100) return err('L’ajustement doit rester au-dessus de -100 %.', 'f-aj');
-    const lot = { statut: 'scelle', ...l, ...s, nom, type: p ? l.type : val('f-type'), id: l.id ?? uid(), pid: p ? l.pid : l.pid ?? null };
+    const lot = { statut: 'scelle', ...l, ...s, code, nom, type: p ? l.type : val('f-type'), id: l.id ?? uid(), pid: p ? l.pid : l.pid ?? null };
     const i = etat.lots.findIndex((x) => x.id === lot.id); if (i < 0) etat.lots.push(lot); else etat.lots[i] = lot;
     if (lot.pid) for (const x of etat.lots) if (x.pid === lot.pid && (x.langue || 'Français') === (lot.langue || 'Français')) { x.ajust = lot.ajust; if (x.statut === 'scelle') x.cible = lot.cible; }
+    if (l.code && l.code !== lot.code) { delete etat.codes[l.code]; if (etat.envoyes) delete etat.envoyes[l.code]; }
     if (lot.code) etat.codes[lot.code] = lot.pid ?? { nom: lot.nom, type: lot.type };
     if (photo) try { await ecrireKv('photo:' + lot.id, photo); photos.set(lot.id, URL.createObjectURL(photo)); } catch { toast('La photo n’a pas pu être enregistrée.'); }
     await sauver(); navigator.storage?.persist?.().catch(() => {}); dlg.close(); await chargerHist(); neuf = l.id ? null : lot.id; afficher(l.id ? vue : 'coffre', !l.id); neuf = null; if (l.id) guetterCibles(); else setTimeout(guetterCibles, 1600); toast(l.id ? 'Modifié.' : nDeja ? `Ajouté : tu en as maintenant ${nDeja + lot.qte}.` : 'Rangé dans la vitrine.');
