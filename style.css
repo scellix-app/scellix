@@ -16,12 +16,16 @@ svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-lin
 main>section{max-width:760px;margin:auto;padding:0 16px}main>section+section{margin-top:30px}
 /* en-tête et vitrine holographique */
 .haut{background:var(--holo);padding:16px 0 22px;margin-bottom:22px;clip-path:polygon(0 0,100% 0,100% calc(100% - 20px),calc(100% - 20px) 100%,0 100%)}
-.haut>div{max-width:760px;margin:auto;padding:0 16px}
-.marque{display:flex;align-items:center;gap:10px;font:700 21px/1 Oxanium,sans-serif}.marque img{width:34px;height:34px;border-radius:9px}.marque span{margin-left:auto;font:600 15px Figtree,sans-serif}
+.haut{position:relative;isolation:isolate;overflow:hidden}.haut>div{position:relative;max-width:760px;margin:auto;padding:0 16px}
+.marque{display:flex;align-items:center;gap:10px;font:700 21px/1 Oxanium,sans-serif}.marque img{width:36px;height:36px}.marque span{margin-left:auto;font:600 15px Figtree,sans-serif}
 .etq h1{margin-top:18px}.etq .prix{font-size:clamp(42px,13vw,72px);font-weight:700;white-space:nowrap}.etq .prix+p,.etq h1+p{margin-top:6px}.etq p b{white-space:nowrap}
 .haut h2{margin-top:24px}
 /* podium : les trois items les plus intéressants à vendre */
 .podium{display:flex;justify-content:center;align-items:flex-end;gap:8px;margin-top:14px}
+/* éclat : des rayons partent de la boîte n° 1 */
+.podium{position:relative}.podium::before{content:"";position:absolute;z-index:-1;left:50%;top:67px;width:2000px;height:2000px;max-width:none;transform:translate(-50%,-50%);background:repeating-conic-gradient(#ffffffa8 0 7deg,#fff0 7deg 13deg,#ffffff6b 13deg 17deg,#fff0 17deg 24deg)}
+.podium:has(>:nth-child(2):last-child)::before{left:74%}
+.astres{position:absolute;right:10px;top:-80px;width:80px;height:150px;fill:var(--accent);stroke:none;pointer-events:none}
 .podium>*{flex:1 1 0;max-width:150px;background:none;border:0;padding:0;display:flex;flex-direction:column;text-align:center;min-height:0}
 .podium .m1{order:2;flex-grow:1.14}.podium .m2{order:1}.podium .m3{order:3}
 .boite{position:relative;display:grid;place-items:center;height:112px;border-radius:14px;background:#ffffff80}.m1 .boite{height:134px}.boite img{width:100%;height:100%;object-fit:cover;border-radius:14px;display:block;position:absolute;inset:0}.boite svg{max-width:84%;height:auto;max-height:86%}

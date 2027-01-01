@@ -154,7 +154,7 @@ function ligne(g) {
   const l = g.tete, ouvert = l.statut === 'ouvert', d = g.val - g.cout;
   return `<li><button ${attrG(g)}><span class="vign">${visuel(l, 54)}</span><span><span class="nom">${e(l.nom)}</span><span class="petit"><b class="qte">×${g.qte}</b> ${eur(g.cout / g.qte)}${g.lots.length > 1 ? ' en moyenne' : ''}${l.langue && l.langue !== 'Français' ? ', ' + e(l.langue.toLowerCase()) : ''}</span>${g.lots.some(cibleAtteinte) ? `<span class="cible">Cible ${eur(l.cible)} atteinte</span>` : ''}</span><span class="droite"><b>${ouvert ? 'Ouvert' : g.connu ? eur(g.val) : 'Sans prix'}</b>${ouvert || !g.connu ? '' : `<span class="petit ${cls(d)}">${signe(d)}</span>`}</span></button></li>`;
 }
-const marque = (droite = '') => `<div class="marque"><img src="icones/icone-192.png" alt="">Scellix${droite ? `<span>${droite}</span>` : ''}</div>`;
+const marque = (droite = '') => `<div class="marque"><img src="icones/logo.svg" alt="">Scellix${droite ? `<span>${droite}</span>` : ''}</div>`;
 const nomCourt = (l) => e(l.nom.replace(/Coffret Dresseur d[’']Élite \(ETB\)/i, 'ETB').replace(/Coffret Ultra-Premium \(UPC\)/i, 'UPC').replace(/Bundle de boosters/i, 'Bundle'));
 /* Classement « à vendre » : les prix cibles atteints d'abord, puis le gain par boîte, du plus fort au plus faible. */
 const gainBoite = (g) => (g.connu ? (g.val - g.cout) / g.qte : -Infinity), cibleG = (g) => g.lots.some(cibleAtteinte);
@@ -164,7 +164,8 @@ const classement = () => grouper(enStock()).sort(aVendre), surPodium = (gs) => g
 const environ = (l) => (francais(l) && !(l.manuel > 0) && !coteFR(l) ? 'env. ' : '');
 const gainTxt = (v) => `${v > 0 ? '+' : ''}${eur0(v)}`;
 function podium(gs) {
-  return `<h2>À vendre en premier</h2><p>Gain par boîte, avant frais de vente</p><div class="podium">${gs.map((g, n) => `<button ${attrG(g)} class="m${n + 1}${g.lots.some((l) => l.id === neuf) ? ' neuf' : ''}" aria-label="Numéro ${n + 1} : ${e(g.tete.nom)}, gain ${gainTxt(gainBoite(g))} par boîte"><span class="boite">${visuel(g.tete, 84, cibleG(g))}${g.qte > 1 ? `<b class="pastille">×${g.qte}</b>` : ''}</span><span class="marche"><em>${n + 1}</em><b>${gainTxt(gainBoite(g))}</b><span class="n">${nomCourt(g.tete)}</span><span class="petit">vaut ${environ(g.tete)}${eur0(g.val / g.qte)}</span>${cibleG(g) ? '<span class="cible">Cible atteinte</span>' : ''}</span></button>`).join('')}</div>`;
+  const etoile = (x, y, t) => `<path d="M${x} ${y - t}l${t * .25} ${t * .75} ${t * .75} ${t * .25}-${t * .75} ${t * .25}-${t * .25} ${t * .75}-${t * .25}-${t * .75}-${t * .75}-${t * .25} ${t * .75}-${t * .25}z"/>`;
+  return `<svg class="astres" viewBox="0 0 80 150" aria-hidden="true">${etoile(50, 62, 15)}${etoile(20, 16, 7)}${etoile(30, 122, 5)}</svg><h2>À vendre en premier</h2><p>Gain par boîte, avant frais de vente</p><div class="podium">${gs.map((g, n) => `<button ${attrG(g)} class="m${n + 1}${g.lots.some((l) => l.id === neuf) ? ' neuf' : ''}" aria-label="Numéro ${n + 1} : ${e(g.tete.nom)}, gain ${gainTxt(gainBoite(g))} par boîte"><span class="boite">${visuel(g.tete, 84, cibleG(g))}${g.qte > 1 ? `<b class="pastille">×${g.qte}</b>` : ''}</span><span class="marche"><em>${n + 1}</em><b>${gainTxt(gainBoite(g))}</b><span class="n">${nomCourt(g.tete)}</span><span class="petit">vaut ${environ(g.tete)}${eur0(g.val / g.qte)}</span>${cibleG(g) ? '<span class="cible">Cible atteinte</span>' : ''}</span></button>`).join('')}</div>`;
 }
 function rang(g, n) {
   const d = gainBoite(g), nv = g.lots.some((l) => l.id === neuf);
