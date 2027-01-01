@@ -360,9 +360,12 @@ function ventesAnnee(an) { const v = etat.lots.filter((l) => l.statut === 'vendu
 const lienCM = (l) => `https://www.cardmarket.com/fr/Pokemon/Products?idProduct=${+l.pid}${{ Français: '&language=2', Anglais: '&language=1', Japonais: '&language=7' }[l.langue || 'Français'] ?? ''}`;
 const champCote = '<label>Offre française la moins chère<input id="cote" inputmode="decimal" autocomplete="off" placeholder="ex. 399"></label>';
 const blocCote = (l, ouvert) => {
-  if (!l.pid || !francais(l)) return ''; const c = coteFR(l), j = c && ageJours(c.d);
+  if (!l.pid || !francais(l)) return ''; const c = coteFR(l), j = c && ageJours(c.d), pct = c ? 0 : estimation(l.type), marche = lisse(l.pid, jour()) ?? P(l.pid)?.prix, est = pct && marche ? marche * (1 + pct / 100) : null;
   const saisie = `<a class="b" target="_blank" rel="noopener" href="${lienCM(l)}">Voir les offres françaises</a><form id="fcote" novalidate>${champCote}<button class="b fort">OK</button></form><p class="petit" id="cote-err" role="alert" hidden></p>`;
-  return `<div class="info cote"><b>${c ? `Cote FR : ${eur(c.p)}` : 'Pas encore de cote française'}</b>${c ? `<p class="petit">Offre en français la moins chère, relevée ${j > 0 ? `il y a ${j} jour${j > 1 ? 's' : ''}` : 'aujourd’hui'}${c.s === 'v' ? '. Data: ValoTCG' : ''}</p>` : '<p class="petit">Ouvre Cardmarket, regarde le prix « De », et tape-le ici.</p>'}${c && !ouvert ? `<details><summary>Vérifier ou corriger</summary><div>${saisie}</div></details>` : saisie}</div>`;
+  const titre = c ? `Cote FR : ${eur(c.p)}` : est ? `Cote FR estimée : ${eur(est)}` : 'Pas encore de cote française';
+  const texte = c ? `Offre en français la moins chère, relevée ${j > 0 ? `il y a ${j} jour${j > 1 ? 's' : ''}` : 'aujourd’hui'}${c.s === 'v' ? '. Data: ValoTCG' : ''}`
+    : est ? `Pas encore d’offre française relevée. Calcul : ${eur(marche)} toutes langues, ${pctTxt(pct)} d’après les boîtes du même type.` : 'Ouvre Cardmarket, regarde le prix « De », et tape-le ici.';
+  return `<div class="info cote"><b>${titre}</b><p class="petit">${texte}</p>${(c || est) && !ouvert ? `<details><summary>Vérifier ou corriger</summary><div>${saisie}</div></details>` : saisie}</div>`;
 };
 function noterCote(l, v) {
   etat.cotes ??= {}; etat.cotes[l.pid] = { p: Math.round(v * 100) / 100, d: jour(), t: Date.now() };
