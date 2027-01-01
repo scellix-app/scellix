@@ -79,27 +79,29 @@ function serieCoffre() {
 
 /* ---------- dessins ---------- */
 const COUL = [['#e5352b', '#ffd9d4'], ['#1f6fd6', '#d3e7ff'], ['#0d8f6f', '#c9f5e6'], ['#8b3fc4', '#eed9ff'], ['#f07a13', '#ffe3c4'], ['#10839c', '#c8f2fb'], ['#c42a78', '#ffd5ea'], ['#47506b', '#dde2f2']];
-function dessin(type, graine, h) {
+function dessin(type, graine, h, holo) {
   let x = 7; for (const c of String(graine)) x = (x * 31 + c.charCodeAt(0)) >>> 0;
-  const [f, c] = COUL[x % COUL.length], k = '#1a1a33';
-  const logo = (cx, cy, r) => `<path fill="${c}" d="M${cx} ${cy - r}l${r * .35} ${r * .65} ${r * .65} ${r * .35}-${r * .65} ${r * .35}-${r * .35} ${r * .65}-${r * .35}-${r * .65}-${r * .65}-${r * .35} ${r * .65}-${r * .35}z"/>`;
-  const reflet = (d) => `<path d="${d}" fill="#fff" opacity=".28"/>`;
+  const [f, c] = holo ? ['url(#gholo)', '#3b0e1e'] : COUL[x % COUL.length], k = '#150309', cl = holo ? '#fff6e6' : c;
+  const logo = (cx, cy, r) => `<path fill="${c}" d="M${cx} ${cy - r}l${r * .3} ${r * .7} ${r * .7} ${r * .3}-${r * .7} ${r * .3}-${r * .3} ${r * .7}-${r * .3}-${r * .7}-${r * .7}-${r * .3} ${r * .7}-${r * .3}z"/>`;
+  const reflet = (d) => `<path d="${d}" fill="#fff" opacity=".32"/>`, film = (a, b2, w, h2) => `<path d="M${a} ${b2}h${w}M${a} ${b2 + h2}h${w}" stroke="#fff" stroke-opacity=".35"/>`;
+  const txt = (a, b2, w) => `<path fill="${c}" opacity=".75" d="M${a} ${b2}h${w}v3H${a}zM${a} ${b2 + 6}h${w * .6}v3H${a}z"/>`;
   const D = {
-    etb: [84, 92, `<path fill="${f}" d="M2 10h66v80H2z"/><path fill="${k}" opacity=".45" d="M68 10l14-8v80l-14 8z"/><path fill="${c}" d="M2 10l14-8h66l-14 8z"/><path fill="${c}" d="M2 66h66v8H2z"/>${logo(35, 38, 20)}${reflet('M8 10h10L2 46V28z')}`],
-    display: [104, 74, `<path fill="${c}" d="M2 24L16 4h72l14 20z"/><path fill="${f}" d="M2 24h100v48H2z"/>${[14, 30, 46, 62, 78].map((a) => `<path fill="${f}" stroke="${c}" d="M${a} 12h11v12H${a}z"/>`).join('')}${logo(52, 48, 18)}${reflet('M8 24h12L2 58V36z')}`],
-    booster: [50, 84, `<path fill="${f}" d="M3 3h44v78H3z"/><path stroke="${c}" stroke-width="3" stroke-dasharray="2 3" stroke-linecap="butt" d="M3 5h44M3 79h44"/><path fill="${c}" d="M3 58h44v7H3z"/>${logo(25, 34, 17)}${reflet('M8 8h8L3 44V26z')}`],
-    bundle: [70, 78, `<path fill="${f}" d="M2 10h54v66H2z"/><path fill="${k}" opacity=".45" d="M56 10l12-7v66l-12 7z"/><path fill="${c}" d="M2 10l12-7h54l-12 7z"/>${logo(29, 42, 18)}${reflet('M7 10h9L2 42V26z')}`],
-    coffret: [108, 84, `<path fill="${f}" d="M2 3h104v78H2z"/><path fill="${c}" d="M10 12h40v60H10z"/>${logo(78, 30, 17)}<path fill="${c}" d="M60 56h38v5H60zM60 66h26v5H60z"/><path fill="${f}" d="M16 19h28v24H16z"/>${reflet('M8 3h14L2 50V22z')}`],
-    tin: [64, 88, `<rect fill="${f}" x="2" y="8" width="60" height="78" rx="9"/><rect fill="${c}" x="1" y="3" width="62" height="14" rx="6"/>${logo(32, 50, 21)}${reflet('M10 20h9L4 60V36z')}`],
-    blister: [66, 92, `<path fill="${c}" d="M2 2h62v88H2z"/><circle cx="33" cy="10" r="4" fill="${k}"/><path fill="${f}" d="M10 22h20v42H10zM36 22h20v42H36z"/>${logo(20, 42, 9)}${logo(46, 42, 9)}<path fill="${f}" d="M10 72h46v9H10z"/>`],
-    deck: [54, 76, `<path fill="${f}" d="M2 2h50v72H2z"/><path fill="${c}" d="M2 2h50v16L27 28 2 18z"/>${logo(27, 50, 16)}`],
-    autre: [72, 72, `<path fill="${f}" d="M2 14h68v56H2z"/><path fill="${c}" d="M30 14h12v56H30zM2 14l8-10h52l8 10z"/>`],
+    etb: [84, 92, `<path fill="${f}" d="M2 11h66v79H2z"/><path fill="${f}" d="M68 11l14-9v79l-14 9z"/><path fill="${k}" opacity=".45" d="M68 11l14-9v79l-14 9z"/><path fill="${cl}" d="M2 11l14-9h66l-14 9z"/>${logo(35, 37, 22)}<path fill="${c}" d="M2 64h66v9H2z"/>${txt(10, 79, 28)}<path fill="${c}" opacity=".5" d="M68 64l14-9v9l-14 9z"/>${reflet('M9 11h12L2 50V27z')}${film(2, 12, 66, 77)}`],
+    display: [104, 74, `<path fill="${cl}" d="M2 26L15 3h74l13 23z"/>${[15, 31, 47, 63, 79].map((a) => `<path fill="${f}" d="M${a - 1} 9h13v17h-13z"/><path fill="${c}" opacity=".8" d="M${a + 2} 14h7v7h-7z"/>`).join('')}<path fill="${f}" d="M2 26h100v46H2z"/>${logo(30, 48, 18)}${txt(54, 40, 38)}<path fill="${c}" d="M2 63h100v5H2z"/>${reflet('M8 26h13L2 58V36z')}${film(2, 27, 100, 44)}`],
+    booster: [50, 84, `<path fill="${f}" d="M3 5l4-3 4 3 4-3 4 3 4-3 4 3 4-3 4 3 4-3 4 3 4-3v77l-4 3-4-3-4 3-4-3-4 3-4-3-4 3-4-3-4 3-4-3-4 3z"/><path stroke="${c}" stroke-opacity=".6" d="M3 10h44M3 74h44"/>${logo(25, 34, 18)}<path fill="${c}" d="M3 57h44v7H3z"/>${reflet('M9 11h8L3 46V28z')}`],
+    bundle: [70, 78, `<path fill="${f}" d="M2 10h54v66H2zM56 10l12-8v66l-12 8z"/><path fill="${k}" opacity=".45" d="M56 10l12-8v66l-12 8z"/><path fill="${cl}" d="M2 10l12-8h54l-12 8z"/>${logo(29, 36, 18)}${txt(9, 62, 26)}${reflet('M8 10h9L2 42V26z')}${film(2, 11, 54, 64)}`],
+    coffret: [108, 84, `<path fill="${f}" d="M2 3h104v78H2z"/><path fill="${c}" d="M9 11h42v62H9z"/><path fill="${f}" d="M14 17h32v28H14zM14 50h32v4H14zM14 58h20v4H14z"/>${logo(79, 32, 20)}${txt(60, 60, 36)}${reflet('M9 3h15L2 52V24z')}${film(2, 4, 104, 76)}`],
+    tin: [64, 88, `<rect fill="${f}" x="2" y="8" width="60" height="78" rx="9"/><rect fill="${cl}" x="1" y="3" width="62" height="14" rx="6"/><path stroke="${k}" stroke-opacity=".3" d="M4 20h56"/>${logo(32, 48, 22)}${txt(18, 74, 28)}${reflet('M10 21h9L4 60V36z')}`],
+    blister: [66, 92, `<path fill="${cl}" d="M2 2h62v88H2z"/><circle cx="33" cy="10" r="4" fill="${k}"/><path fill="${f}" d="M9 22h21v44H9zM36 22h21v44H36z"/>${logo(19.5, 43, 10)}${logo(46.5, 43, 10)}<path fill="${f}" d="M9 73h48v9H9z"/><rect x="6" y="18" width="54" height="52" rx="5" fill="#fff" opacity=".14"/>`],
+    deck: [54, 76, `<path fill="${f}" d="M2 2h50v72H2z"/><path fill="${cl}" d="M2 2h50v15L27 27 2 17z"/>${logo(27, 48, 17)}${reflet('M8 26h8L2 52V38z')}`],
+    autre: [72, 72, `<path fill="${f}" d="M2 14h68v56H2z"/><path fill="${c}" d="M30 14h12v56H30z"/><path fill="${cl}" d="M2 14l8-11h52l8 11z"/>`],
   };
   const [w, H, s] = D[type] ?? D.autre, hh = h * H / 92;
-  return `<svg viewBox="0 0 ${w} ${H}" width="${(hh * w / H).toFixed(0)}" height="${hh.toFixed(0)}" stroke="none" style="stroke:none" aria-hidden="true">${s}</svg>`;
+  return `<svg ${holo ? 'class="holo" ' : ''}viewBox="0 0 ${w} ${H}" width="${(hh * w / H).toFixed(0)}" height="${hh.toFixed(0)}" stroke="none" style="stroke:none" aria-hidden="true">${s}</svg>`;
 }
-const visuel = (l, h) => (photos.has(l.id) ? `<img src="${photos.get(l.id)}" alt="" ${h > 60 ? `width="76" height="${h}"` : ''}>` : dessin(l.type, l.serie || l.nom, h));
-const grosPrix = (v) => { const [a, b] = Math.max(0, v).toFixed(2).split('.'); return `${Number(a).toLocaleString('fr-FR')}<small>€${b}</small>`; };
+const visuel = (l, h, holo) => (photos.has(l.id) ? `<img src="${photos.get(l.id)}" alt="" ${h > 60 ? `width="76" height="${h}"` : ''}>` : dessin(l.type, l.serie || l.nom, h, holo));
+const grosPrix = (v) => (v >= 10000 ? eur0(v) : eur(Math.max(0, v)));
+let neuf = null; // dernier item rangé : il brille une fois dans la vitrine
 
 function graphe(el, lu, pts, deux) {
   const dessiner = () => {
@@ -125,17 +127,23 @@ function ligne(g) {
   const l = g.tete, ouvert = l.statut === 'ouvert', d = g.val - g.cout;
   return `<li><button ${attrG(g)}><span class="vign">${visuel(l, 54)}</span><span><span class="nom">${e(l.nom)}</span><span class="petit"><b class="qte">×${g.qte}</b> ${eur(g.cout / g.qte)}${g.lots.length > 1 ? ' en moyenne' : ''}${l.langue && l.langue !== 'Français' ? ', ' + e(l.langue.toLowerCase()) : ''}</span>${g.lots.some(cibleAtteinte) ? `<span class="cible">Cible ${eur(l.cible)} atteinte</span>` : ''}</span><span class="droite"><b>${ouvert ? 'Ouvert' : g.connu ? eur(g.val) : 'Sans prix'}</b>${ouvert || !g.connu ? '' : `<span class="petit ${cls(d)}">${signe(d)}</span>`}</span></button></li>`;
 }
+const marque = (droite = '') => `<div class="marque"><img src="icones/icone-192.png" alt="">Scellix${droite ? `<span>${droite}</span>` : ''}</div>`;
+const petitNom = (l) => e(l.type === 'etb' ? `ETB ${l.nom.replace(/Coffret Dresseur.*?\(ETB\)/, '').trim()}` : TYPES[l.type]);
+function vitrine(groupes) {
+  const etages = [groupes.slice(0, 3)]; for (let i = 3; i < Math.min(groupes.length, 11); i += 4) etages.push(groupes.slice(i, i + 4));
+  return `<div class="meuble">${etages.map((t, n) => `<div class="etage ${n ? '' : 'spots'}">${t.map((g) => { const brille = g.lots.some((l) => l.id === neuf || cibleAtteinte(l)); return `<button ${attrG(g)} ${g.lots.some((l) => l.id === neuf) ? 'class="neuf"' : ''} aria-label="${e(g.tete.nom)}, quantité ${g.qte}">${visuel(g.tete, n ? 72 : 98, brille)}${g.qte > 1 ? `<b class="pastille">×${g.qte}</b>` : ''}</button>`; }).join('')}</div><div class="planche"></div>${n ? '' : `<div class="noms">${t.map((g) => `<span>${petitNom(g.tete)}</span>`).join('')}</div>`}`).join('')}</div>`;
+}
 const VUES = {
   coffre() {
     const b = bilan(), s = enStock();
-    if (!etat.lots.length) return `<div class="haut"><div class="etq"><h1>Scellix</h1><p class="prix">${grosPrix(0)}</p><p>Ton coffre est vide pour l’instant.</p></div><div class="rayon">${['booster', 'etb', 'display', 'tin'].map((t, i) => dessin(t, 'x' + i * 3, 96)).join('')}</div><div class="planche"></div></div>
-      <section class="vide"><h2>Range ton premier item</h2><p>Scanne le code-barres au dos de la boîte, note le prix payé, et c’est tout.</p><button class="b fort" data-act="scan">Scanner un item</button><button class="b" data-act="chercher">Chercher par nom</button></section>`;
-    return `<div class="haut"><div class="etq"><h1>Mon coffre</h1><span>${b.n} item${b.n > 1 ? 's' : ''}</span><p class="prix">${grosPrix(b.val)}</p><p>Payé <b>${eur(b.c)}</b>, soit <b>${signe(b.gain)}${pct(b.gain, b.c)}</b></p></div>
-      <div class="rayon" tabindex="0" aria-label="Étagère">${grouper(s).sort((x, y) => y.val - x.val).slice(0, 20).map((g) => `<button ${attrG(g)} aria-label="${e(g.tete.nom)}, quantité ${g.qte}">${visuel(g.tete, 104)}${g.qte > 1 ? `<b class="pastille">×${g.qte}</b>` : ''}</button>`).join('')}</div><div class="planche"></div></div>
+    if (!etat.lots.length) return `<div class="haut"><div class="etq">${marque()}<h1 style="margin-top:22px">Ta vitrine t’attend</h1><p>Scanne une boîte pour la poser sous les projecteurs.</p></div><div><div class="meuble"><div class="etage spots">${['etb', 'display', 'tin'].map((t, i) => `<span>${dessin(t, 'x' + i * 3, 98)}</span>`).join('')}</div><div class="planche"></div></div></div></div>
+      <section class="vide"><button class="b fort" data-act="scan">Scanner un item</button><button class="b" data-act="chercher">Chercher par nom</button></section>`;
+    return `<div class="haut"><div class="etq">${marque(`${b.n} pièce${b.n > 1 ? 's' : ''}`)}<h1 class="prix">${grosPrix(b.val)}</h1><p>Payé ${eur(b.c)}, soit <b>${signe(b.gain)}${pct(b.gain, b.c)}</b></p></div>
+      ${s.length ? `<div>${vitrine(grouper(s).sort((x, y) => y.lots.some((l) => l.id === neuf) - x.lots.some((l) => l.id === neuf) || y.val - x.val))}</div>` : ''}</div>
       <section><div class="chiffres"><div><b>${eur0(b.depense)}</b><span class="petit">Dépensé au total</span></div><div><b class="${cls(b.gain)}">${b.gain > 0 ? '+' : ''}${eur0(b.gain)}</b><span class="petit">Plus-value en stock</span></div><div><b class="${cls(b.realise)}">${b.realise > 0 ? '+' : ''}${eur0(b.realise)}</b><span class="petit">Gagné à la vente</span></div></div>
       ${b.sansPrix ? `<p class="info">${b.sansPrix} item${b.sansPrix > 1 ? 's' : ''} sans prix connu, compté${b.sansPrix > 1 ? 's' : ''} au prix payé.</p>` : ''}</section>
       ${s.some(cibleAtteinte) ? `<section><h2>Prix cible atteint</h2><ul class="liste">${grouper(s.filter(cibleAtteinte)).sort((x, y) => y.val - x.val).map(ligne).join('')}</ul></section>` : ''}
-      <section id="evo"><h2>Évolution</h2><svg class="graph" role="img" aria-label="Valeur du coffre dans le temps"></svg><p class="lu"></p><p class="petit">Trait rouge : valeur. Pointillés : prix payé.</p></section>
+      <section id="evo"><h2>Évolution</h2><svg class="graph" role="img" aria-label="Valeur de la collection dans le temps"></svg><p class="lu"></p><p class="petit">Trait doré : valeur. Pointillés : prix payé.</p></section>
       <section><div class="entete"><h2>Mes items</h2></div><div class="seg">${[['scelle', 'Scellés'], ['ouvert', 'Ouverts'], ['vendu', 'Vendus']].map(([k, n]) => `<button data-statut="${k}" aria-pressed="${filtre.statut === k}">${n} ${etat.lots.filter((l) => l.statut === k).reduce((t, l) => t + l.qte, 0)}</button>`).join('')}</div>
       <div class="filtres"><input id="q" type="search" placeholder="Chercher" aria-label="Chercher dans mes items" value="${e(filtre.q)}"><select id="tri" aria-label="Trier">${[['valeur', 'Valeur'], ['gain', 'Plus-value'], ['recent', 'Plus récents'], ['nom', 'Nom']].map(([k, n]) => `<option value="${k}" ${filtre.tri === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div><ul class="liste" id="items"></ul></section>`;
   },
@@ -144,7 +152,7 @@ const VUES = {
     for (const x of l) { const m = x.date.slice(0, 7); mois.set(m, (mois.get(m) ?? []).concat(x)); const k = x.magasin?.trim() || 'Non précisé'; mag.set(k, (mag.get(k) ?? 0) + cout(x)); }
     const somme = (a) => a.reduce((t, x) => t + cout(x), 0), barres = (r) => { const mx = Math.max(...r.map((x) => x[1]), 1); return r.map(([n, v]) => `<div class="mois"><span>${e(n)}</span><i style="width:${Math.max(1, 100 * v / mx)}%"></i><b>${eur0(v)}</b></div>`).join(''); };
     const an = jour().slice(0, 4), va = ventesAnnee(an);
-    return `<div class="haut"><div class="etq" style="padding-bottom:18px"><h1>Mes achats</h1><p class="prix">${grosPrix(somme(l))}</p><p>dont <b>${eur(somme(l.filter((x) => x.date.startsWith(an))))}</b> en ${an}</p></div></div>
+    return `<div class="haut"><div class="etq">${marque()}<h1 style="margin-top:20px">Mes achats</h1><p class="prix">${grosPrix(somme(l))}</p><p>dont <b>${eur(somme(l.filter((x) => x.date.startsWith(an))))}</b> en ${an}</p></div></div>
       ${va.n ? `<section style="padding-top:22px"><h2>Ventes en ${an}</h2><p><b>${va.n} vente${va.n > 1 ? 's' : ''}, ${eur(va.total)}</b>, gain net <b class="${cls(va.net)}">${signe(va.net)}</b></p><p class="petit">Une plateforme signale un vendeur au fisc à partir de 30 ventes ou au-delà de 2 000 € dans l’année. Ce compteur ne compte que les ventes notées ici.</p></section>` : ''}
       ${l.length ? `<section style="padding-top:22px"><h2>Par mois</h2>${barres([...mois].slice(0, 12).map(([m, a]) => [dateFr(m, { month: 'short', year: 'numeric' }), somme(a)]))}</section>
       <section><h2>Par magasin</h2>${barres([...mag].sort((a, b) => b[1] - a[1]).slice(0, 8))}</section>
@@ -152,7 +160,7 @@ const VUES = {
   },
   reglages() {
     const n = Object.keys(etat.codes).length, age = cat.maj ? Math.round((new Date(jour() + 'T12:00') - new Date(cat.maj + 'T12:00')) / 864e5) : null;
-    return `<div class="haut"><div class="etq" style="padding-bottom:18px"><h1>Réglages</h1></div></div>
+    return `<div class="haut"><div class="etq">${marque()}<h1 style="margin-top:20px">Réglages</h1></div></div>
       <section style="padding-top:22px"><h2>Prix du marché</h2><p>${cat.maj ? `${cat.produits.length.toLocaleString('fr-FR')} produits, prix du ${dateFr(cat.maj)}.` : 'Le catalogue n’est pas encore chargé.'}</p>${age > 3 ? '<p class="info">Les prix n’ont pas été mis à jour depuis plusieurs jours : le relevé automatique est peut-être arrêté.</p>' : ''}<p class="petit">Moyenne des ventes Cardmarket, sinon tendance, relevée une fois par jour. Elle ne distingue ni la langue ni l’état : ajuste chaque item au besoin. Ce n’est pas une garantie de prix de revente.</p></section>
       <section><h2>Cote des items français</h2><p>Ajuste d’un coup tous tes items français. C’est une approximation : pour un prix plus juste, ouvre la fiche d’un item et tape le prix français constaté. Le réglage de la fiche passe toujours en premier.</p>
       <form id="fajust" class="filtres" style="grid-template-columns:minmax(0,1fr) auto;margin-top:12px"><input id="ajfr" inputmode="text" autocomplete="off" aria-label="Ajustement des items français en pourcentage" placeholder="ex. 10 ou -15" value="${etat.ajustFr ? e(String(etat.ajustFr).replace('.', ',')) : ''}"><button class="b fort">Appliquer (%)</button></form>
@@ -268,7 +276,7 @@ function fiche(l, reconnu) {
     <div class="large">${ch('f-man', p ? 'Forcer ma propre valeur (facultatif)' : 'Valeur estimée l’unité (facultatif)', dec(l.manuel), 'inputmode="decimal"')}</div>
     <div class="large">${ch('f-cible', 'Prix cible de revente l’unité (facultatif)', dec(l.cible), 'inputmode="decimal" placeholder="ex. 180"')}</div>
     <label class="large b" style="display:flex">${photos.has(l.id) ? 'Changer la photo' : 'Ajouter une photo'}<input type="file" id="f-photo" accept="image/*"></label><label class="large">Note<textarea id="f-note" rows="2">${e(l.note)}</textarea></label></div>
-    <p class="info" id="err" role="alert" hidden></p><div class="pile"><button class="b fort">${l.id ? 'Enregistrer' : 'Ranger dans le coffre'}</button></div></form>`);
+    <p class="info" id="err" role="alert" hidden></p><div class="pile"><button class="b fort">${l.id ? 'Enregistrer' : 'Ranger dans la vitrine'}</button></div></form>`);
   let photo; $('#f-photo').onchange = async (ev) => { const f = ev.target.files[0]; if (!f) return; try { photo = await reduire(f); ev.target.parentElement.firstChild.textContent = 'Photo prête'; } catch { toast('Cette photo n’a pas pu être lue.'); } };
   if ($('#f-vu')) $('#f-vu').oninput = () => { const v = nombre($('#f-vu').value); if (!(v > 0)) return; const a = Math.round((v / p.prix - 1) * 1000) / 10; $('#f-aj').value = dec(a); $('#vu-aide').textContent = `Ajustement : ${pctTxt(a)} par rapport au marché toutes langues (${eur(p.prix)}).`; };
   if ($('#changer')) $('#changer').onclick = () => { const c = l.code; brouillon = { ...l, ...saisie() }; chercher(c); };
@@ -284,7 +292,7 @@ function fiche(l, reconnu) {
     if (lot.pid) for (const x of etat.lots) if (x.pid === lot.pid && (x.langue || 'Français') === (lot.langue || 'Français')) { x.ajust = lot.ajust; if (x.statut === 'scelle') x.cible = lot.cible; }
     if (lot.code) etat.codes[lot.code] = lot.pid ?? { nom: lot.nom, type: lot.type };
     if (photo) try { await ecrireKv('photo:' + lot.id, photo); photos.set(lot.id, URL.createObjectURL(photo)); } catch { toast('La photo n’a pas pu être enregistrée.'); }
-    await sauver(); navigator.storage?.persist?.().catch(() => {}); dlg.close(); await chargerHist(); afficher(l.id ? vue : 'coffre'); toast(l.id ? 'Modifié.' : nDeja ? `Ajouté : tu en as maintenant ${nDeja + lot.qte}.` : 'Rangé dans le coffre.');
+    await sauver(); navigator.storage?.persist?.().catch(() => {}); dlg.close(); await chargerHist(); neuf = l.id ? null : lot.id; afficher(l.id ? vue : 'coffre', !l.id); neuf = null; if (l.id) guetterCibles(); else setTimeout(guetterCibles, 1600); toast(l.id ? 'Modifié.' : nDeja ? `Ajouté : tu en as maintenant ${nDeja + lot.qte}.` : 'Rangé dans la vitrine.');
   };
 }
 async function reduire(f, t = 900) { const u = URL.createObjectURL(f); try { const i = new Image(); i.src = u; await i.decode(); const k = Math.min(1, t / Math.max(i.naturalWidth, i.naturalHeight)), c = document.createElement('canvas'); c.width = Math.max(1, i.naturalWidth * k); c.height = Math.max(1, i.naturalHeight * k); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); return await new Promise((ok, non) => c.toBlob((b) => (b ? ok(b) : non()), 'image/jpeg', .82)); } finally { URL.revokeObjectURL(u); } }
@@ -298,6 +306,23 @@ function lienEbay(l) {
 }
 const boutonEbay = (l) => `<a class="b" target="_blank" rel="noopener" href="${e(lienEbay(l))}">Voir les ventes eBay</a>`;
 function ventesAnnee(an) { const v = etat.lots.filter((l) => l.statut === 'vendu' && l.venteDate?.startsWith(an)); return { n: v.length, total: v.reduce((t, l) => t + (l.venteBrut ?? l.venteU) * l.qte, 0), net: v.reduce((t, l) => t + (l.venteU - l.prix) * l.qte, 0) }; }
+
+/* ---------- grands moments ---------- */
+const mom = $('#moment'); let momFin = null;
+mom.addEventListener('close', () => { $('div', mom).innerHTML = ''; const f = momFin; momFin = null; f?.(); });
+function moment(l, { titre, prix, sous, gauche, droite, boutons }) {
+  $('div', mom).innerHTML = `<p>${e(l.nom)}</p><h1>${titre}</h1><div class="scene"><svg class="etoiles" viewBox="0 0 360 300" preserveAspectRatio="xMidYMid meet" stroke="none" style="stroke:none" aria-hidden="true"><path fill="#ffe3a6" d="M36 70l5 14 14 5-14 5-5 14-5-14-14-5 14-5zM326 36l7 18 18 7-18 7-7 18-7-18-18-7 18-7zM316 196l4 12 12 4-12 4-4 12-4-12-12-4 12-4zM48 210l3 10 10 3-10 3-3 10-3-10-10-3 10-3z"/></svg>${dessin(l.type, l.nom, 230, true)}</div><p class="prix">${prix}</p><p class="petit">${sous}</p><div class="bilan"><div>${gauche[0]}<b>${gauche[1]}</b></div><div>${droite[0]}<b class="plus">${droite[1]}</b></div></div>${boutons}`;
+  if (!mom.open) mom.showModal(); mom.scrollTop = 0;
+}
+// Prix cible : plein écran une seule fois par cible, puis l'item reste holo dans la vitrine.
+function guetterCibles() {
+  if (dlg.open || mom.open) return; etat.vus ??= {}; let change = false; const neufs = [];
+  const cles = new Set(); for (const l of enStock()) { const c = cleGroupe(l); if (!cibleAtteinte(l)) continue; cles.add(c); if (etat.vus[c] !== l.cible) { etat.vus[c] = l.cible; neufs.push(l); change = true; } }
+  for (const c of Object.keys(etat.vus)) if (!cles.has(c)) { delete etat.vus[c]; change = true; }
+  if (change) sauver(); if (!neufs.length) return; const l = neufs[0], v = valeurU(l), autres = neufs.length - 1;
+  const m = resume(enStock().filter((x) => cleGroupe(x) === cleGroupe(l))), moy = m.cout / m.qte;
+  moment(l, { titre: 'Prix cible atteint', prix: eur(v), sous: `Ta cible était à ${eur(l.cible)}${autres ? `. ${autres} autre${autres > 1 ? 's' : ''} item${autres > 1 ? 's' : ''} aussi` : ''}`, gauche: ['Payé', eur(moy)], droite: ['Écart', signe(v - moy)], boutons: `<div class="pile" style="margin-top:0"><a class="b fort" target="_blank" rel="noopener" href="${e(lienEbay(l))}">Voir les ventes eBay</a><button class="b sobre" data-act="fermerMoment">${m.qte > 1 ? 'Je les garde encore' : 'Je la garde encore'}</button></div>` });
+}
 
 /* ---------- plusieurs achats du même article ---------- */
 const nouvelAchat = (l) => ({ pid: l.pid, nom: l.nom, type: l.type, serie: l.serie, code: l.code, langue: l.langue, ajust: l.ajust, manuel: l.manuel, cible: l.cible });
@@ -333,7 +358,11 @@ function detail(id) {
     if (vente) $('#fs').oninput = () => { const n = nombre($('#s-q').value), pr = nombre($('#s-p').value), f = nombre($('#s-f').value) ?? 0, z = $('#net'); z.hidden = !(n >= 1 && pr != null); if (z.hidden) return; const g = n * pr - f - n * l.prix; z.innerHTML = `Tu reçois <b>${eur(n * pr - f)}</b>, soit <b class="${cls(g)}">${signe(g)}${pct(g, n * l.prix)}</b> par rapport au prix payé.`; };
     $('#fs').onsubmit = (ev) => { ev.preventDefault(); const n = nombre($('#s-q').value), pr = vente ? nombre($('#s-p').value) : 0, d = $('#s-d').value, err = (t) => { $('#err').textContent = t; $('#err').hidden = false; };
       if (!Number.isInteger(n) || n < 1 || n > l.qte) return err(`Indique une quantité entre 1 et ${l.qte}.`); if (pr == null || pr < 0) return err('Indique le prix de vente.'); const fr = vente ? nombre($('#s-f').value) ?? 0 : 0; if (fr < 0) return err('Les frais ne peuvent pas être négatifs.'); if (!d || d < l.date || d > jour()) return err('La date doit être entre l’achat et aujourd’hui.');
-      const a = copie(); sortir(n, vente ? { statut: 'vendu', venteU: pr - fr / n, venteBrut: pr, frais: fr, venteDate: d } : { statut: 'ouvert', ouvertDate: d }); fin(vente ? 'Vente notée.' : 'Marqué comme ouvert.', a); };
+      const a = copie(); sortir(n, vente ? { statut: 'vendu', venteU: pr - fr / n, venteBrut: pr, frais: fr, venteDate: d } : { statut: 'ouvert', ouvertDate: d }); 
+      const g = n * pr - fr - n * l.prix; if (!vente || g <= 0) return fin(vente ? 'Vente notée.' : 'Marqué comme ouvert.', a);
+      sauver(); dlg.close(); afficher();
+      moment(l, { titre: 'Belle vente !', prix: signe(g), sous: `${n} boîte${n > 1 ? 's' : ''} vendue${n > 1 ? 's' : ''}, frais déduits`, gauche: ['Payé', eur(n * l.prix)], droite: ['Reçu', eur(n * pr - fr)], boutons: '<div class="pile" style="margin-top:0"><button class="b fort" data-act="fermerMoment">Continuer</button><button class="b sobre" id="annulerVente">Annuler la vente</button></div>' });
+      $('#annulerVente').onclick = async () => { etat.lots = a; await sauver(); mom.close(); afficher(); toast('Vente annulée.'); }; };
   };
   if ($('#vendre')) { $('#vendre').onclick = () => sortie(true); $('#ouvrir').onclick = () => sortie(false); }
 }
@@ -375,7 +404,7 @@ async function recevoirCodes() {
 }
 
 /* ---------- événements ---------- */
-const ACT = { scan, chercher: () => chercher(), fermer: () => dlg.close(), sauvegarder, csv, partager };
+const ACT = { fermerMoment: () => mom.close(),  scan, chercher: () => chercher(), fermer: () => dlg.close(), sauvegarder, csv, partager };
 document.addEventListener('click', (ev) => {
   const b = ev.target.closest('button'); if (!b) return;
   if (b.id === 'ajouter') scan(); else if (b.dataset.vue) afficher(b.dataset.vue, true); else if (b.dataset.act) ACT[b.dataset.act](); else if (b.dataset.groupe) groupe(b.dataset.groupe); else if (b.dataset.lot) detail(b.dataset.lot);
@@ -406,8 +435,8 @@ async function catalogue() {
   await catalogue();
   if (cat.demo) { $('#demo').hidden = false; if (!etat.lots.length) etat.lots = structuredClone(cat.demo); }
   for (const l of etat.lots) { const b = await lireKv('photo:' + l.id).catch(() => null); if (b) photos.set(l.id, URL.createObjectURL(b)); }
-  afficher('coffre'); await recevoirCodes(); await chargerHist(); if (!dlg.open && vue === 'coffre') afficher();
+  afficher('coffre'); await recevoirCodes(); await chargerHist(); if (!dlg.open && vue === 'coffre') afficher(); guetterCibles();
   if (!cat.demo && 'serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
-  let vu = jour(); document.addEventListener('visibilitychange', async () => { if (document.hidden || jour() === vu) return; vu = jour(); hist.clear(); await catalogue(); await chargerHist(); if (!dlg.open) afficher(); });
+  let vu = jour(); document.addEventListener('visibilitychange', async () => { if (document.hidden || jour() === vu) return; vu = jour(); hist.clear(); await catalogue(); await chargerHist(); if (!dlg.open) afficher(); guetterCibles(); });
 })();
 }
