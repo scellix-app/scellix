@@ -123,7 +123,7 @@ function graphe(el, lu, pts, deux) {
 const attrG = (g) => (g.lots.length > 1 ? `data-groupe="${e(cleGroupe(g.tete))}"` : `data-lot="${e(g.tete.id)}"`);
 function ligne(g) {
   const l = g.tete, ouvert = l.statut === 'ouvert', d = g.val - g.cout;
-  return `<li><button ${attrG(g)}><span class="vign">${visuel(l, 54)}</span><span><span class="nom">${e(l.nom)}</span><span class="petit"><b class="qte">×${g.qte}</b> ${eur(g.cout / g.qte)}${g.lots.length > 1 ? ' en moyenne' : ''}${l.langue && l.langue !== 'Français' ? ', ' + e(l.langue.toLowerCase()) : ''}</span></span><span class="droite"><b>${ouvert ? 'Ouvert' : g.connu ? eur(g.val) : 'Sans prix'}</b>${ouvert || !g.connu ? '' : `<span class="petit ${cls(d)}">${signe(d)}</span>`}</span></button></li>`;
+  return `<li><button ${attrG(g)}><span class="vign">${visuel(l, 54)}</span><span><span class="nom">${e(l.nom)}</span><span class="petit"><b class="qte">×${g.qte}</b> ${eur(g.cout / g.qte)}${g.lots.length > 1 ? ' en moyenne' : ''}${l.langue && l.langue !== 'Français' ? ', ' + e(l.langue.toLowerCase()) : ''}</span>${g.lots.some(cibleAtteinte) ? `<span class="cible">Cible ${eur(l.cible)} atteinte</span>` : ''}</span><span class="droite"><b>${ouvert ? 'Ouvert' : g.connu ? eur(g.val) : 'Sans prix'}</b>${ouvert || !g.connu ? '' : `<span class="petit ${cls(d)}">${signe(d)}</span>`}</span></button></li>`;
 }
 const VUES = {
   coffre() {
@@ -134,6 +134,7 @@ const VUES = {
       <div class="rayon" tabindex="0" aria-label="Étagère">${grouper(s).sort((x, y) => y.val - x.val).slice(0, 20).map((g) => `<button ${attrG(g)} aria-label="${e(g.tete.nom)}, quantité ${g.qte}">${visuel(g.tete, 104)}${g.qte > 1 ? `<b class="pastille">×${g.qte}</b>` : ''}</button>`).join('')}</div><div class="planche"></div></div>
       <section><div class="chiffres"><div><b>${eur0(b.depense)}</b><span class="petit">Dépensé au total</span></div><div><b class="${cls(b.gain)}">${b.gain > 0 ? '+' : ''}${eur0(b.gain)}</b><span class="petit">Plus-value en stock</span></div><div><b class="${cls(b.realise)}">${b.realise > 0 ? '+' : ''}${eur0(b.realise)}</b><span class="petit">Gagné à la vente</span></div></div>
       ${b.sansPrix ? `<p class="info">${b.sansPrix} item${b.sansPrix > 1 ? 's' : ''} sans prix connu, compté${b.sansPrix > 1 ? 's' : ''} au prix payé.</p>` : ''}</section>
+      ${s.some(cibleAtteinte) ? `<section><h2>Prix cible atteint</h2><ul class="liste">${grouper(s.filter(cibleAtteinte)).sort((x, y) => y.val - x.val).map(ligne).join('')}</ul></section>` : ''}
       <section id="evo"><h2>Évolution</h2><svg class="graph" role="img" aria-label="Valeur du coffre dans le temps"></svg><p class="lu"></p><p class="petit">Trait rouge : valeur. Pointillés : prix payé.</p></section>
       <section><div class="entete"><h2>Mes items</h2></div><div class="seg">${[['scelle', 'Scellés'], ['ouvert', 'Ouverts'], ['vendu', 'Vendus']].map(([k, n]) => `<button data-statut="${k}" aria-pressed="${filtre.statut === k}">${n} ${etat.lots.filter((l) => l.statut === k).reduce((t, l) => t + l.qte, 0)}</button>`).join('')}</div>
       <div class="filtres"><input id="q" type="search" placeholder="Chercher" aria-label="Chercher dans mes items" value="${e(filtre.q)}"><select id="tri" aria-label="Trier">${[['valeur', 'Valeur'], ['gain', 'Plus-value'], ['recent', 'Plus récents'], ['nom', 'Nom']].map(([k, n]) => `<option value="${k}" ${filtre.tri === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div><ul class="liste" id="items"></ul></section>`;
@@ -142,8 +143,9 @@ const VUES = {
     const l = [...etat.lots].sort((a, b) => b.date.localeCompare(a.date)), mois = new Map(), mag = new Map();
     for (const x of l) { const m = x.date.slice(0, 7); mois.set(m, (mois.get(m) ?? []).concat(x)); const k = x.magasin?.trim() || 'Non précisé'; mag.set(k, (mag.get(k) ?? 0) + cout(x)); }
     const somme = (a) => a.reduce((t, x) => t + cout(x), 0), barres = (r) => { const mx = Math.max(...r.map((x) => x[1]), 1); return r.map(([n, v]) => `<div class="mois"><span>${e(n)}</span><i style="width:${Math.max(1, 100 * v / mx)}%"></i><b>${eur0(v)}</b></div>`).join(''); };
-    const an = jour().slice(0, 4);
+    const an = jour().slice(0, 4), va = ventesAnnee(an);
     return `<div class="haut"><div class="etq" style="padding-bottom:18px"><h1>Mes achats</h1><p class="prix">${grosPrix(somme(l))}</p><p>dont <b>${eur(somme(l.filter((x) => x.date.startsWith(an))))}</b> en ${an}</p></div></div>
+      ${va.n ? `<section style="padding-top:22px"><h2>Ventes en ${an}</h2><p><b>${va.n} vente${va.n > 1 ? 's' : ''}, ${eur(va.total)}</b>, gain net <b class="${cls(va.net)}">${signe(va.net)}</b></p><p class="petit">Une plateforme signale un vendeur au fisc à partir de 30 ventes ou au-delà de 2 000 € dans l’année. Ce compteur ne compte que les ventes notées ici.</p></section>` : ''}
       ${l.length ? `<section style="padding-top:22px"><h2>Par mois</h2>${barres([...mois].slice(0, 12).map(([m, a]) => [dateFr(m, { month: 'short', year: 'numeric' }), somme(a)]))}</section>
       <section><h2>Par magasin</h2>${barres([...mag].sort((a, b) => b[1] - a[1]).slice(0, 8))}</section>
       <section><h2>Journal</h2>${[...mois].map(([m, a]) => `<h3 style="margin-top:16px">${e(dateFr(m, { month: 'long', year: 'numeric' }))}</h3><ul class="liste">${a.map((x) => `<li><button data-lot="${e(x.id)}"><span class="vign">${visuel(x, 54)}</span><span><span class="nom">${e(x.nom)}</span><span class="petit">${dateFr(x.date, { day: 'numeric', month: 'short' })}${x.magasin ? ', ' + e(x.magasin) : ''}${x.qte > 1 ? `, ${x.qte} × ${eur(x.prix)}` : ''}</span></span><span class="droite"><b>${eur(cout(x))}</b></span></button></li>`).join('')}</ul>`).join('')}</section>` : '<section class="vide"><p>Tes achats s’afficheront ici, mois par mois.</p><button class="b fort" data-act="scan">Scanner un item</button></section>'}`;
@@ -254,7 +256,7 @@ function chercher(code) {
 /* ---------- fiche d'achat ---------- */
 function fiche(l, reconnu) {
   const nomL = sansAccent(l.nom ?? '').trim(), deja = l.id || !nomL ? [] : enStock().filter((x) => (l.pid ? x.pid === l.pid : !x.pid && x.type === l.type && sansAccent(x.nom).trim() === nomL)).sort((a, b) => b.date.localeCompare(a.date)), nDeja = deja.reduce((t, x) => t + x.qte, 0);
-  if (deja.length && l.langue === undefined) l = { ...l, langue: deja[0].langue, ajust: deja[0].ajust, manuel: deja[0].manuel };
+  if (deja.length && l.langue === undefined) l = { ...l, langue: deja[0].langue, ajust: deja[0].ajust, manuel: deja[0].manuel, cible: deja[0].cible };
   brouillon = { ...l }; const p = P(l.pid), magasins = [...new Set(etat.lots.map((x) => x.magasin).filter(Boolean))];
   const ch = (id, n, v, o = '') => `<label>${n}<input id="${id}" value="${e(v ?? '')}" autocomplete="off" ${o}></label>`, dec = (v) => (v == null ? '' : String(v).replace('.', ','));
   feuille(l.id ? 'Modifier' : reconnu ? 'Reconnu !' : 'Nouvel achat', `<form id="fiche" novalidate>${nDeja ? `<p class="info" style="margin-top:0">Tu en as déjà <b>${nDeja}</b>. Cet achat s’ajoutera aux autres.</p>` : ''}
@@ -264,13 +266,14 @@ function fiche(l, reconnu) {
     ${ch('f-date', 'Date d’achat', l.date ?? jour(), 'type="date"')}${ch('f-mag', 'Magasin', l.magasin, 'list="mags"')}<datalist id="mags">${magasins.map((m) => `<option value="${e(m)}">`).join('')}</datalist>
     <label>Langue<select id="f-lang">${LANGUES.map((x) => `<option ${x === (l.langue ?? 'Français') ? 'selected' : ''}>${x}</option>`).join('')}</select></label>${p ? ch('f-aj', 'Ajuster le prix (%)', dec(l.ajust), 'inputmode="text" placeholder="ex. 10 ou -15"') : ''}${p?.prix ? `<div class="large">${ch('f-vu', 'Prix constaté dans ma langue (facultatif)', '', 'inputmode="decimal"')}<p class="petit" id="vu-aide">Tape le prix vu sur Cardmarket pour ta langue : l’ajustement se calcule tout seul.</p></div>` : ''}
     <div class="large">${ch('f-man', p ? 'Forcer ma propre valeur (facultatif)' : 'Valeur estimée l’unité (facultatif)', dec(l.manuel), 'inputmode="decimal"')}</div>
+    <div class="large">${ch('f-cible', 'Prix cible de revente l’unité (facultatif)', dec(l.cible), 'inputmode="decimal" placeholder="ex. 180"')}</div>
     <label class="large b" style="display:flex">${photos.has(l.id) ? 'Changer la photo' : 'Ajouter une photo'}<input type="file" id="f-photo" accept="image/*"></label><label class="large">Note<textarea id="f-note" rows="2">${e(l.note)}</textarea></label></div>
     <p class="info" id="err" role="alert" hidden></p><div class="pile"><button class="b fort">${l.id ? 'Enregistrer' : 'Ranger dans le coffre'}</button></div></form>`);
   let photo; $('#f-photo').onchange = async (ev) => { const f = ev.target.files[0]; if (!f) return; try { photo = await reduire(f); ev.target.parentElement.firstChild.textContent = 'Photo prête'; } catch { toast('Cette photo n’a pas pu être lue.'); } };
   if ($('#f-vu')) $('#f-vu').oninput = () => { const v = nombre($('#f-vu').value); if (!(v > 0)) return; const a = Math.round((v / p.prix - 1) * 1000) / 10; $('#f-aj').value = dec(a); $('#vu-aide').textContent = `Ajustement : ${pctTxt(a)} par rapport au marché toutes langues (${eur(p.prix)}).`; };
   if ($('#changer')) $('#changer').onclick = () => { const c = l.code; brouillon = { ...l, ...saisie() }; chercher(c); };
   const val = (id) => $('#' + id)?.value.trim() ?? '';
-  const saisie = () => ({ prix: nombre(val('f-prix')), qte: Math.trunc(nombre(val('f-qte')) ?? 0), date: val('f-date'), magasin: val('f-mag'), langue: val('f-lang'), ajust: nombre(val('f-aj')), manuel: nombre(val('f-man')), note: val('f-note') });
+  const saisie = () => ({ prix: nombre(val('f-prix')), qte: Math.trunc(nombre(val('f-qte')) ?? 0), date: val('f-date'), magasin: val('f-mag'), langue: val('f-lang'), ajust: nombre(val('f-aj')), manuel: nombre(val('f-man')), cible: nombre(val('f-cible')), note: val('f-note') });
   $('#fiche').onsubmit = async (ev) => {
     ev.preventDefault(); $('#err').hidden = true; const s = saisie(), nom = p ? l.nom : val('f-nom'), err = (t, id) => { const z = $('#err'); z.textContent = t; z.hidden = false; $('#' + id).focus(); };
     if (!nom) return err('Donne un nom à l’item.', 'f-nom'); if (s.prix == null || s.prix < 0) return err('Indique le prix payé (0 si c’est un cadeau).', 'f-prix');
@@ -278,7 +281,7 @@ function fiche(l, reconnu) {
     if (s.ajust != null && s.ajust <= -100) return err('L’ajustement doit rester au-dessus de -100 %.', 'f-aj');
     const lot = { statut: 'scelle', ...l, ...s, nom, type: p ? l.type : val('f-type'), id: l.id ?? uid(), pid: p ? l.pid : l.pid ?? null };
     const i = etat.lots.findIndex((x) => x.id === lot.id); if (i < 0) etat.lots.push(lot); else etat.lots[i] = lot;
-    if (lot.pid) for (const x of etat.lots) if (x.pid === lot.pid && (x.langue || 'Français') === (lot.langue || 'Français')) x.ajust = lot.ajust;
+    if (lot.pid) for (const x of etat.lots) if (x.pid === lot.pid && (x.langue || 'Français') === (lot.langue || 'Français')) { x.ajust = lot.ajust; if (x.statut === 'scelle') x.cible = lot.cible; }
     if (lot.code) etat.codes[lot.code] = lot.pid ?? { nom: lot.nom, type: lot.type };
     if (photo) try { await ecrireKv('photo:' + lot.id, photo); photos.set(lot.id, URL.createObjectURL(photo)); } catch { toast('La photo n’a pas pu être enregistrée.'); }
     await sauver(); navigator.storage?.persist?.().catch(() => {}); dlg.close(); await chargerHist(); afficher(l.id ? vue : 'coffre'); toast(l.id ? 'Modifié.' : nDeja ? `Ajouté : tu en as maintenant ${nDeja + lot.qte}.` : 'Rangé dans le coffre.');
@@ -286,15 +289,25 @@ function fiche(l, reconnu) {
 }
 async function reduire(f, t = 900) { const u = URL.createObjectURL(f); try { const i = new Image(); i.src = u; await i.decode(); const k = Math.min(1, t / Math.max(i.naturalWidth, i.naturalHeight)), c = document.createElement('canvas'); c.width = Math.max(1, i.naturalWidth * k); c.height = Math.max(1, i.naturalHeight * k); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); return await new Promise((ok, non) => c.toBlob((b) => (b ? ok(b) : non()), 'image/jpeg', .82)); } finally { URL.revokeObjectURL(u); } }
 
+/* ---------- revente ---------- */
+const cibleAtteinte = (l) => l.statut === 'scelle' && l.cible > 0 && valeurU(l) >= l.cible;
+function lienEbay(l) {
+  const n = l.nom.replace(/Coffret Dresseur d[’']Élite \(ETB\)/i, 'ETB').replace(/Coffret Ultra-Premium \(UPC\)/i, 'UPC').replace(/Bundle de boosters/i, 'bundle').replace(/Blister 1 booster/i, 'blister').replace(/[():,\-–]/g, ' ');
+  const q = `pokemon ${n} ${{ Anglais: 'anglais', Japonais: 'japonais' }[l.langue] ?? ''}`.replace(/pokémon/gi, '').replace(/\s+/g, ' ').trim();
+  return `https://www.ebay.fr/sch/i.html?_nkw=${encodeURIComponent(q)}&LH_Sold=1&LH_Complete=1&_sop=13`;
+}
+const boutonEbay = (l) => `<a class="b" target="_blank" rel="noopener" href="${e(lienEbay(l))}">Voir les ventes eBay</a>`;
+function ventesAnnee(an) { const v = etat.lots.filter((l) => l.statut === 'vendu' && l.venteDate?.startsWith(an)); return { n: v.length, total: v.reduce((t, l) => t + (l.venteBrut ?? l.venteU) * l.qte, 0), net: v.reduce((t, l) => t + (l.venteU - l.prix) * l.qte, 0) }; }
+
 /* ---------- plusieurs achats du même article ---------- */
-const nouvelAchat = (l) => ({ pid: l.pid, nom: l.nom, type: l.type, serie: l.serie, code: l.code, langue: l.langue, ajust: l.ajust, manuel: l.manuel });
+const nouvelAchat = (l) => ({ pid: l.pid, nom: l.nom, type: l.type, serie: l.serie, code: l.code, langue: l.langue, ajust: l.ajust, manuel: l.manuel, cible: l.cible });
 function groupe(cle) {
   const lots = etat.lots.filter((l) => cleGroupe(l) === cle); if (!lots.length) return; if (lots.length === 1) return detail(lots[0].id);
   const g = resume(lots), l = g.tete, d = g.val - g.cout, h = hist.get(l.pid) ?? [], ouvert = l.statut === 'ouvert';
   feuille(l.nom, `<div style="display:grid;grid-template-columns:110px 1fr;gap:16px;align-items:center"><span>${photos.has(l.id) ? `<img src="${photos.get(l.id)}" alt="Ma photo" style="width:110px;border-radius:6px">` : dessin(l.type, l.serie || l.nom, 112)}</span><div><p class="prix" style="font-size:44px">${ouvert ? 'Ouverts' : g.connu ? eur(g.val) : 'Sans prix'}</p>${ouvert || !g.connu ? '' : `<b class="${cls(d)}">${signe(d)}${pct(d, g.cout)}</b>`}<p>${g.qte} exemplaires, payés ${eur(g.cout / g.qte)} en moyenne</p></div></div>
     ${h.length > 1 ? '<h3 style="margin-top:20px">Prix du marché à l’unité</h3><svg class="graph" role="img" aria-label="Prix du marché dans le temps"></svg><p class="lu"></p>' : ''}
     <h3 style="margin-top:20px">Mes ${lots.length} achats</h3><p class="petit">Touche un achat pour le modifier, le vendre ou l’ouvrir.</p><ul class="liste">${g.lots.map((x) => `<li><button data-lot="${e(x.id)}" style="grid-template-columns:minmax(0,1fr) auto"><span><span class="nom">${x.qte} × ${eur(x.prix)}</span><span class="petit">${dateFr(x.date)}${x.magasin ? ', ' + e(x.magasin) : ''}</span></span><span class="droite"><b>${eur(cout(x))}</b></span></button></li>`).join('')}</ul>
-    <div class="pile"><button class="b fort" id="encore">Ajouter un achat</button></div>`);
+    <div class="pile">${l.statut === 'scelle' ? boutonEbay(l) : ''}<button class="b fort" id="encore">Ajouter un achat</button></div>`);
   if (h.length > 1) graphe($('.graph', corps), $('.lu', corps), h, false);
   $('#encore').onclick = () => fiche(nouvelAchat(l), true);
 }
@@ -305,21 +318,22 @@ function detail(id) {
   const r = (a, b) => (b == null || b === '' ? '' : `<dt>${a}</dt><dd>${b}</dd>`);
   feuille(l.nom, `<div style="display:grid;grid-template-columns:110px 1fr;gap:16px;align-items:center"><span>${photos.has(l.id) ? `<img src="${photos.get(l.id)}" alt="Ma photo" style="width:110px;border-radius:6px">` : dessin(l.type, l.serie || l.nom, 112)}</span><div>${l.statut === 'ouvert' ? '<p class="prix" style="font-size:36px">Ouvert</p>' : `<p class="prix" style="font-size:44px">${v == null ? 'Sans prix' : eur(v)}</p>${g == null ? '' : `<b class="${cls(g)}">${signe(g)}${pct(g, cout(l))}</b>`}<p class="petit">${l.statut === 'vendu' ? `Vendu le ${dateFr(l.venteDate)}` : l.manuel > 0 ? 'Valeur saisie par toi' : p?.prix ? `Prix du ${dateFr(cat.maj)}, ${ajustDe(l) ? `ajusté de ${e(pctTxt(ajustDe(l)))}` : 'toutes langues'}` : ''}</p>`}</div></div>
     ${h.length > 1 ? '<h3 style="margin-top:20px">Prix du marché à l’unité</h3><svg class="graph" role="img" aria-label="Prix du marché dans le temps"></svg><p class="lu"></p>' : ''}
-    <dl>${r('Payé', `${l.qte} × ${eur(l.prix)}`)}${r('Acheté le', dateFr(l.date))}${r('Magasin', e(l.magasin))}${r('Langue', e(l.langue))}${r('Type', TYPES[l.type])}${r('Série', e(l.serie))}${ajustDe(l) && !(l.manuel > 0) ? r('Ajustement', `${e(pctTxt(ajustDe(l)))}${l.ajust == null ? ' (réglage général)' : ''}`) : ''}${p?.bas ? r('Offre la plus basse', eur(p.bas)) : ''}${p?.tendance ? r('Tendance', eur(p.tendance)) : ''}${r('Code-barres', e(l.code))}${r('Note', e(l.note))}</dl>
-    <div class="pile">${l.statut === 'scelle' ? '<div class="duo"><button class="b fort" id="vendre">Vendre</button><button class="b" id="ouvrir">Je l’ai ouvert</button></div>' : '<button class="b" id="remettre">Remettre en scellé</button>'}<button class="b" id="encore">Ajouter un autre achat</button><div class="duo"><button class="b" id="modifier">Modifier</button><button class="b danger" id="supprimer">Supprimer</button></div>${l.pid ? `<a class="b" target="_blank" rel="noopener" href="https://www.cardmarket.com/fr/Pokemon/Products?idProduct=${+l.pid}${{ Français: '&language=2', Anglais: '&language=1', Japonais: '&language=7' }[l.langue] ?? ''}">Voir sur Cardmarket</a>` : ''}</div>`);
+    <dl>${r('Payé', `${l.qte} × ${eur(l.prix)}`)}${r('Acheté le', dateFr(l.date))}${r('Magasin', e(l.magasin))}${r('Langue', e(l.langue))}${r('Type', TYPES[l.type])}${r('Série', e(l.serie))}${ajustDe(l) && !(l.manuel > 0) ? r('Ajustement', `${e(pctTxt(ajustDe(l)))}${l.ajust == null ? ' (réglage général)' : ''}`) : ''}${p?.bas ? r('Offre la plus basse', eur(p.bas)) : ''}${p?.tendance ? r('Tendance', eur(p.tendance)) : ''}${l.statut === 'scelle' && l.cible > 0 ? r('Prix cible', `${eur(l.cible)}${cibleAtteinte(l) ? ' (atteint)' : ''}`) : ''}${l.venteBrut != null ? r('Prix de vente', `${l.qte} × ${eur(l.venteBrut)}`) + r('Port et frais', eur(l.frais || 0)) : ''}${r('Code-barres', e(l.code))}${r('Note', e(l.note))}</dl>
+    <div class="pile">${l.statut === 'scelle' ? boutonEbay(l) + '<div class="duo"><button class="b fort" id="vendre">Vendre</button><button class="b" id="ouvrir">Je l’ai ouvert</button></div>' : '<button class="b" id="remettre">Remettre en scellé</button>'}<button class="b" id="encore">Ajouter un autre achat</button><div class="duo"><button class="b" id="modifier">Modifier</button><button class="b danger" id="supprimer">Supprimer</button></div>${l.pid ? `<a class="b" target="_blank" rel="noopener" href="https://www.cardmarket.com/fr/Pokemon/Products?idProduct=${+l.pid}${{ Français: '&language=2', Anglais: '&language=1', Japonais: '&language=7' }[l.langue] ?? ''}">Voir sur Cardmarket</a>` : ''}</div>`);
   if (h.length > 1) graphe($('.graph', corps), $('.lu', corps), h, false);
   const fin = async (t, avant) => { await sauver(); dlg.close(); afficher(); toast(t, 'Annuler', async () => { etat.lots = avant; await sauver(); afficher(); }); }, copie = () => structuredClone(etat.lots);
   const sortir = (n, champs) => { if (n === l.qte) Object.assign(l, champs); else { l.qte -= n; etat.lots.push({ ...l, id: uid(), qte: n, ...champs }); } };
   $('#modifier').onclick = () => fiche(l);
   $('#encore').onclick = () => fiche(nouvelAchat(l), true);
   $('#supprimer').onclick = () => { const a = copie(); etat.lots = etat.lots.filter((x) => x !== l); fin('Supprimé.', a); };
-  if ($('#remettre')) $('#remettre').onclick = () => { const a = copie(); l.statut = 'scelle'; delete l.venteU; delete l.venteDate; delete l.ouvertDate; fin('Remis en scellé.', a); };
+  if ($('#remettre')) $('#remettre').onclick = () => { const a = copie(); l.statut = 'scelle'; delete l.venteU; delete l.venteBrut; delete l.frais; delete l.venteDate; delete l.ouvertDate; fin('Remis en scellé.', a); };
   const sortie = (vente) => {
     if (!vente && l.qte === 1) { const a = copie(); sortir(1, { statut: 'ouvert', ouvertDate: jour() }); return fin('Marqué comme ouvert.', a); }
-    feuille(vente ? 'Vendre' : 'Ouvrir', `<form id="fs" novalidate><p style="margin-bottom:14px"><b>${e(l.nom)}</b></p><div class="grille"><label>Quantité (sur ${l.qte})<input id="s-q" inputmode="numeric" value="${vente ? l.qte : 1}"></label>${vente ? '<label>Prix reçu l’unité<input id="s-p" inputmode="decimal" placeholder="Frais déduits"></label>' : ''}<label class="large">Date<input id="s-d" type="date" value="${jour()}"></label></div><p class="info" id="err" role="alert" hidden></p><div class="pile"><button class="b fort">${vente ? 'Noter la vente' : 'Marquer comme ouvert'}</button></div></form>`);
+    feuille(vente ? 'Vendre' : 'Ouvrir', `<form id="fs" novalidate><p style="margin-bottom:14px"><b>${e(l.nom)}</b></p><div class="grille"><label>Quantité (sur ${l.qte})<input id="s-q" inputmode="numeric" value="${vente ? l.qte : 1}"></label>${vente ? '<label>Prix de vente l’unité<input id="s-p" inputmode="decimal"></label><label class="large">Port et frais à ta charge, au total<input id="s-f" inputmode="decimal" placeholder="0"></label>' : ''}<label class="large">Date<input id="s-d" type="date" value="${jour()}"></label></div><p class="info" id="net" aria-live="polite" hidden></p><p class="info" id="err" role="alert" hidden></p><div class="pile"><button class="b fort">${vente ? 'Noter la vente' : 'Marquer comme ouvert'}</button></div></form>`);
+    if (vente) $('#fs').oninput = () => { const n = nombre($('#s-q').value), pr = nombre($('#s-p').value), f = nombre($('#s-f').value) ?? 0, z = $('#net'); z.hidden = !(n >= 1 && pr != null); if (z.hidden) return; const g = n * pr - f - n * l.prix; z.innerHTML = `Tu reçois <b>${eur(n * pr - f)}</b>, soit <b class="${cls(g)}">${signe(g)}${pct(g, n * l.prix)}</b> par rapport au prix payé.`; };
     $('#fs').onsubmit = (ev) => { ev.preventDefault(); const n = nombre($('#s-q').value), pr = vente ? nombre($('#s-p').value) : 0, d = $('#s-d').value, err = (t) => { $('#err').textContent = t; $('#err').hidden = false; };
-      if (!Number.isInteger(n) || n < 1 || n > l.qte) return err(`Indique une quantité entre 1 et ${l.qte}.`); if (pr == null || pr < 0) return err('Indique le prix reçu.'); if (!d || d < l.date || d > jour()) return err('La date doit être entre l’achat et aujourd’hui.');
-      const a = copie(); sortir(n, vente ? { statut: 'vendu', venteU: pr, venteDate: d } : { statut: 'ouvert', ouvertDate: d }); fin(vente ? 'Vente notée.' : 'Marqué comme ouvert.', a); };
+      if (!Number.isInteger(n) || n < 1 || n > l.qte) return err(`Indique une quantité entre 1 et ${l.qte}.`); if (pr == null || pr < 0) return err('Indique le prix de vente.'); const fr = vente ? nombre($('#s-f').value) ?? 0 : 0; if (fr < 0) return err('Les frais ne peuvent pas être négatifs.'); if (!d || d < l.date || d > jour()) return err('La date doit être entre l’achat et aujourd’hui.');
+      const a = copie(); sortir(n, vente ? { statut: 'vendu', venteU: pr - fr / n, venteBrut: pr, frais: fr, venteDate: d } : { statut: 'ouvert', ouvertDate: d }); fin(vente ? 'Vente notée.' : 'Marqué comme ouvert.', a); };
   };
   if ($('#vendre')) { $('#vendre').onclick = () => sortie(true); $('#ouvrir').onclick = () => sortie(false); }
 }
@@ -333,7 +347,7 @@ function verifierLot(l) {
   const n = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null), t = (v) => (typeof v === 'string' ? v.slice(0, 500) : ''), d = (v) => (/^\d{4}-\d\d-\d\d$/.test(v) ? v : undefined);
   if (!l || !t(l.nom) || n(l.prix) == null || !(l.qte >= 1) || !d(l.date)) return null;
   const st = ['scelle', 'ouvert', 'vendu'].includes(l.statut) ? l.statut : 'scelle';
-  return { id: /^[a-z0-9]{6,24}$/.test(l.id) ? l.id : uid(), pid: Number.isInteger(l.pid) ? l.pid : null, nom: t(l.nom), type: l.type in TYPES ? l.type : 'autre', serie: t(l.serie), code: nettoyer(l.code ?? '') ?? '', prix: l.prix, qte: Math.trunc(l.qte), date: d(l.date), magasin: t(l.magasin), langue: t(l.langue), ajust: n(l.ajust) > -100 ? n(l.ajust) : null, manuel: n(l.manuel), note: t(l.note), statut: st, ...(st === 'vendu' ? { venteU: n(l.venteU) ?? 0, venteDate: d(l.venteDate) ?? d(l.date) } : {}), ...(st === 'ouvert' ? { ouvertDate: d(l.ouvertDate) ?? d(l.date) } : {}) };
+  return { id: /^[a-z0-9]{6,24}$/.test(l.id) ? l.id : uid(), pid: Number.isInteger(l.pid) ? l.pid : null, nom: t(l.nom), type: l.type in TYPES ? l.type : 'autre', serie: t(l.serie), code: nettoyer(l.code ?? '') ?? '', prix: l.prix, qte: Math.trunc(l.qte), date: d(l.date), magasin: t(l.magasin), langue: t(l.langue), ajust: n(l.ajust) > -100 ? n(l.ajust) : null, manuel: n(l.manuel), cible: n(l.cible), note: t(l.note), statut: st, ...(st === 'vendu' ? { venteU: n(l.venteU) ?? 0, venteBrut: n(l.venteBrut) ?? undefined, frais: n(l.frais) ?? undefined, venteDate: d(l.venteDate) ?? d(l.date) } : {}), ...(st === 'ouvert' ? { ouvertDate: d(l.ouvertDate) ?? d(l.date) } : {}) };
 }
 async function restaurer(f) {
   try {
@@ -346,7 +360,7 @@ async function restaurer(f) {
 }
 function csv() {
   const q = (v) => { let s = typeof v === 'number' ? String(v).replace('.', ',') : String(v ?? ''); if (typeof v !== 'number' && /^[=+\-@\t]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; }, a2 = (v) => (v == null ? '' : Math.round(v * 100) / 100);
-  telecharger(`scellix-${jour()}.csv`, '\ufeff' + [['Nom', 'Type', 'Série', 'Langue', 'Statut', 'Quantité', 'Prix payé unité', 'Total payé', 'Date achat', 'Magasin', 'Valeur unité', 'Prix de vente unité', 'Date vente', 'Code-barres', 'Note'], ...etat.lots.map((l) => [l.nom, TYPES[l.type], l.serie, l.langue, { scelle: 'Scellé', ouvert: 'Ouvert', vendu: 'Vendu' }[l.statut], l.qte, l.prix, a2(cout(l)), l.date, l.magasin, l.statut === 'scelle' ? a2(valeurU(l)) : '', l.venteU ?? '', l.venteDate ?? '', l.code, l.note])].map((r) => r.map(q).join(';')).join('\r\n'), 'text/csv');
+  telecharger(`scellix-${jour()}.csv`, '\ufeff' + [['Nom', 'Type', 'Série', 'Langue', 'Statut', 'Quantité', 'Prix payé unité', 'Total payé', 'Date achat', 'Magasin', 'Valeur unité', 'Prix de vente unité', 'Frais de vente', 'Date vente', 'Code-barres', 'Note'], ...etat.lots.map((l) => [l.nom, TYPES[l.type], l.serie, l.langue, { scelle: 'Scellé', ouvert: 'Ouvert', vendu: 'Vendu' }[l.statut], l.qte, l.prix, a2(cout(l)), l.date, l.magasin, l.statut === 'scelle' ? a2(valeurU(l)) : '', l.venteBrut ?? l.venteU ?? '', l.frais ?? '', l.venteDate ?? '', l.code, l.note])].map((r) => r.map(q).join(';')).join('\r\n'), 'text/csv');
 }
 async function partager() {
   const t = Object.entries(etat.codes).filter(([, a]) => typeof a === 'number').map(([c, a]) => `${c}.${a.toString(36)}`).join('_');

@@ -70,3 +70,4 @@ dialog::backdrop{background:#0b0b1ab3}#contenu{padding:0 16px calc(24px + env(sa
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 a{color:inherit}section>h2{margin-bottom:6px}
 .qte{color:var(--texte);margin-right:4px}.rayon button{position:relative}.pastille{position:absolute;right:-4px;bottom:6px;background:var(--encre);color:#fff;border-radius:6px;padding:1px 7px;font-size:15px}
+.cible{display:inline-block;background:var(--jaune);color:var(--encre);border-radius:4px;padding:1px 8px;font-size:14px;font-weight:600;margin-top:3px}
