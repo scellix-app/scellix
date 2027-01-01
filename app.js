@@ -218,7 +218,7 @@ function trouve(code) {
 }
 let index; function trouver(q) {
   index ??= cat.produits.map((p) => [sansAccent(`${p[1]} ${p[2]} ${TYPES[p[3]]} ${p[4]}`), p]);
-  const m = sansAccent(q).split(/[^a-z0-9]+/).filter(Boolean); return m.length ? index.filter(([t]) => m.every((x) => t.includes(x))).map((x) => x[1]).slice(0, 60) : [];
+  const m = sansAccent(q).split(/[^a-z0-9]+/).filter(Boolean); return m.length ? index.filter(([t]) => m.every((x) => t.includes(x))).map((x) => x[1]).sort((x, y) => /\bcase\b/i.test(x[1]) - /\bcase\b/i.test(y[1]) || x[1].length - y[1].length).slice(0, 60) : [];
 }
 function chercher(code) {
   const garde = brouillon;
