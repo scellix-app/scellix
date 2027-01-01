@@ -1,0 +1,356 @@
+'use strict';
+{
+/* ---------- outils ---------- */
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const e = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const sansAccent = (s) => String(s).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[’']/g, ' ').toLowerCase();
+const nombre = (v) => { const n = parseFloat(String(v ?? '').replace(/[\s\u202f€]/g, '').replace(',', '.')); return Number.isFinite(n) ? n : null; };
+const fmt = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }), fmt0 = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
+const eur = (v) => (v == null ? '–' : fmt.format(v)), eur0 = (v) => fmt0.format(v);
+const signe = (v) => (v > 0 ? '+' : '') + eur(v), cls = (v) => (v > 0.004 ? 'plus' : v < -0.004 ? 'moins' : '');
+const jour = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const dateFr = (s, o = { day: 'numeric', month: 'short', year: 'numeric' }) => { const [a, m, j] = String(s).split('-').map(Number); return a ? new Date(a, m - 1, j || 1).toLocaleDateString('fr-FR', o) : '–'; };
+const pct = (g, c) => (c > 0 ? ` (${g > 0 ? '+' : ''}${(100 * g / c).toFixed(0)} %)` : '');
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const TYPES = { etb: 'ETB', display: 'Display', booster: 'Booster', bundle: 'Bundle', coffret: 'Coffret', tin: 'Pokébox', blister: 'Blister', deck: 'Deck', autre: 'Autre' };
+const LANGUES = ['Français', 'Anglais', 'Japonais', 'Autre'];
+
+/* ---------- stockage sur l'appareil ---------- */
+let base = null; const memoire = new Map();
+const ouvrir = () => new Promise((ok) => { try { const r = indexedDB.open('scellix', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = r.onblocked = () => ok(null); } catch { ok(null); } });
+const acces = (mode, f) => new Promise((ok, non) => { const t = base.transaction('kv', mode), r = f(t.objectStore('kv')); t.oncomplete = () => ok(r.result); t.onerror = t.onabort = () => non(t.error); });
+const lireKv = async (k) => (base ? acces('readonly', (s) => s.get(k)) : memoire.get(k));
+const ecrireKv = async (k, v) => (base ? acces('readwrite', (s) => (v === undefined ? s.delete(k) : s.put(v, k))) : void memoire.set(k, v));
+
+let etat = { v: 1, lots: [], codes: {} }, cat = { maj: null, produits: [] }, parId = new Map(), codesCommuns = {}, hist = new Map(), vue = 'coffre', filtre = { q: '', tri: 'valeur', statut: 'scelle' };
+const photos = new Map();
+async function sauver() { try { await ecrireKv('etat', etat); } catch { toast('Enregistrement impossible : la mémoire du téléphone est peut-être pleine.'); } }
+
+/* ---------- calculs ---------- */
+const P = (id) => { const p = parId.get(id); return p && { id: p[0], en: p[1], nom: p[2] || p[1], type: p[3], serie: p[4], prix: p[5], bas: p[6], tendance: p[7] }; };
+const corrige = (l, v) => (v == null ? null : v * (1 + (l.ajust || 0) / 100));
+const valeurU = (l) => (l.manuel > 0 ? l.manuel : corrige(l, P(l.pid)?.prix ?? null));
+const cout = (l) => l.prix * l.qte;
+const valeur = (l) => { const v = valeurU(l); return v == null ? null : v * l.qte; };
+const enStock = () => etat.lots.filter((l) => l.statut === 'scelle');
+function bilan() {
+  const s = enStock(); let val = 0, c = 0, sansPrix = 0, n = 0;
+  for (const l of s) { const v = valeur(l); n += l.qte; c += cout(l); val += v ?? cout(l); if (v == null) sansPrix += l.qte; }
+  const vendus = etat.lots.filter((l) => l.statut === 'vendu');
+  return { val, c, n, sansPrix, gain: val - c, realise: vendus.reduce((t, l) => t + (l.venteU - l.prix) * l.qte, 0), depense: etat.lots.reduce((t, l) => t + cout(l), 0) };
+}
+async function chargerHist() {
+  const besoin = [...new Set(etat.lots.filter((l) => l.pid).map((l) => l.pid % 100))].filter((n) => !hist.has('p' + n));
+  await Promise.all(besoin.map(async (n) => { try { const r = await fetch(`data/h/${String(n).padStart(2, '0')}.json`); if (!r.ok) return; hist.set('p' + n, 1); for (const [id, l] of Object.entries(await r.json())) hist.set(+id, l); } catch { /* hors ligne */ } }));
+}
+const prixAu = (pid, d) => { let v = null; for (const [j, p] of hist.get(pid) ?? []) { if (j > d) break; v = p; } return v; };
+// Courbe : commence au premier relevé réel, aucun prix passé n'est inventé.
+function serieCoffre() {
+  const dates = new Set(); let debut = '9999';
+  for (const l of etat.lots) for (const [d] of hist.get(l.pid) ?? []) { if (d < debut) debut = d; if (d >= l.date) dates.add(d); }
+  for (const l of etat.lots) for (const d of [l.date, l.venteDate, l.ouvertDate]) if (d && d >= debut && d <= jour()) dates.add(d);
+  if (debut !== '9999') dates.add(jour());
+  return [...dates].filter((d) => d >= debut).sort().map((d) => {
+    let v = 0, c = 0;
+    for (const l of etat.lots) {
+      if (l.date > d || (l.venteDate && l.venteDate <= d) || (l.ouvertDate && l.ouvertDate <= d)) continue;
+      const u = d === jour() ? valeurU(l) : l.manuel > 0 ? l.manuel : corrige(l, prixAu(l.pid, d));
+      c += cout(l); v += u == null ? cout(l) : u * l.qte;
+    }
+    return [d, v, c];
+  });
+}
+
+/* ---------- dessins ---------- */
+const COUL = [['#e5352b', '#ffd9d4'], ['#1f6fd6', '#d3e7ff'], ['#0d8f6f', '#c9f5e6'], ['#8b3fc4', '#eed9ff'], ['#f07a13', '#ffe3c4'], ['#10839c', '#c8f2fb'], ['#c42a78', '#ffd5ea'], ['#47506b', '#dde2f2']];
+function dessin(type, graine, h) {
+  let x = 7; for (const c of String(graine)) x = (x * 31 + c.charCodeAt(0)) >>> 0;
+  const [f, c] = COUL[x % COUL.length], k = '#1a1a33';
+  const logo = (cx, cy, r) => `<path fill="${c}" d="M${cx} ${cy - r}l${r * .35} ${r * .65} ${r * .65} ${r * .35}-${r * .65} ${r * .35}-${r * .35} ${r * .65}-${r * .35}-${r * .65}-${r * .65}-${r * .35} ${r * .65}-${r * .35}z"/>`;
+  const reflet = (d) => `<path d="${d}" fill="#fff" opacity=".28"/>`;
+  const D = {
+    etb: [84, 92, `<path fill="${f}" d="M2 10h66v80H2z"/><path fill="${k}" opacity=".45" d="M68 10l14-8v80l-14 8z"/><path fill="${c}" d="M2 10l14-8h66l-14 8z"/><path fill="${c}" d="M2 66h66v8H2z"/>${logo(35, 38, 20)}${reflet('M8 10h10L2 46V28z')}`],
+    display: [104, 74, `<path fill="${c}" d="M2 24L16 4h72l14 20z"/><path fill="${f}" d="M2 24h100v48H2z"/>${[14, 30, 46, 62, 78].map((a) => `<path fill="${f}" stroke="${c}" d="M${a} 12h11v12H${a}z"/>`).join('')}${logo(52, 48, 18)}${reflet('M8 24h12L2 58V36z')}`],
+    booster: [50, 84, `<path fill="${f}" d="M3 3h44v78H3z"/><path stroke="${c}" stroke-width="3" stroke-dasharray="2 3" stroke-linecap="butt" d="M3 5h44M3 79h44"/><path fill="${c}" d="M3 58h44v7H3z"/>${logo(25, 34, 17)}${reflet('M8 8h8L3 44V26z')}`],
+    bundle: [70, 78, `<path fill="${f}" d="M2 10h54v66H2z"/><path fill="${k}" opacity=".45" d="M56 10l12-7v66l-12 7z"/><path fill="${c}" d="M2 10l12-7h54l-12 7z"/>${logo(29, 42, 18)}${reflet('M7 10h9L2 42V26z')}`],
+    coffret: [108, 84, `<path fill="${f}" d="M2 3h104v78H2z"/><path fill="${c}" d="M10 12h40v60H10z"/>${logo(78, 30, 17)}<path fill="${c}" d="M60 56h38v5H60zM60 66h26v5H60z"/><path fill="${f}" d="M16 19h28v24H16z"/>${reflet('M8 3h14L2 50V22z')}`],
+    tin: [64, 88, `<rect fill="${f}" x="2" y="8" width="60" height="78" rx="9"/><rect fill="${c}" x="1" y="3" width="62" height="14" rx="6"/>${logo(32, 50, 21)}${reflet('M10 20h9L4 60V36z')}`],
+    blister: [66, 92, `<path fill="${c}" d="M2 2h62v88H2z"/><circle cx="33" cy="10" r="4" fill="${k}"/><path fill="${f}" d="M10 22h20v42H10zM36 22h20v42H36z"/>${logo(20, 42, 9)}${logo(46, 42, 9)}<path fill="${f}" d="M10 72h46v9H10z"/>`],
+    deck: [54, 76, `<path fill="${f}" d="M2 2h50v72H2z"/><path fill="${c}" d="M2 2h50v16L27 28 2 18z"/>${logo(27, 50, 16)}`],
+    autre: [72, 72, `<path fill="${f}" d="M2 14h68v56H2z"/><path fill="${c}" d="M30 14h12v56H30zM2 14l8-10h52l8 10z"/>`],
+  };
+  const [w, H, s] = D[type] ?? D.autre, hh = h * H / 92;
+  return `<svg viewBox="0 0 ${w} ${H}" width="${(hh * w / H).toFixed(0)}" height="${hh.toFixed(0)}" stroke="none" style="stroke:none" aria-hidden="true">${s}</svg>`;
+}
+const visuel = (l, h) => (photos.has(l.id) ? `<img src="${photos.get(l.id)}" alt="" ${h > 60 ? `width="76" height="${h}"` : ''}>` : dessin(l.type, l.serie || l.nom, h));
+const grosPrix = (v) => { const [a, b] = Math.max(0, v).toFixed(2).split('.'); return `${Number(a).toLocaleString('fr-FR')}<small>€${b}</small>`; };
+
+function graphe(el, lu, pts, deux) {
+  const dessiner = () => {
+    const W = el.clientWidth || 320, H = 190, g = 4, d = 50, h = 14, b = 24;
+    const t = pts.map((p) => new Date(p[0] + 'T12:00').getTime()), vs = pts.flatMap((p) => (deux ? [p[1], p[2]] : [p[1]]));
+    let mn = Math.min(...vs), mx = Math.max(...vs); const m = (mx - mn) * .12 || mx * .1 || 1; mn = Math.max(0, mn - m); mx += m;
+    const X = (i) => g + (t.at(-1) === t[0] ? 1 : (t[i] - t[0]) / (t.at(-1) - t[0])) * (W - g - d), Y = (v) => h + (1 - (v - mn) / (mx - mn)) * (H - h - b);
+    const trace = (k) => pts.map((p, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(p[k]).toFixed(1)}`).join('');
+    el.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    el.innerHTML = [mn + (mx - mn) * .1, (mn + mx) / 2, mx - (mx - mn) * .1].map((v) => `<path stroke="var(--trait)" stroke-width="1" d="M${g} ${Y(v)}H${W - d}"/><text x="${W}" y="${Y(v) + 4}" text-anchor="end">${eur0(v)}</text>`).join('')
+      + (deux ? `<path d="${trace(2)}" stroke="var(--doux)" stroke-width="2" stroke-dasharray="2 5"/>` : '') + `<path d="${trace(1)}" stroke="var(--rouge)" stroke-width="3"/>`
+      + `<circle cx="${X(pts.length - 1)}" cy="${Y(pts.at(-1)[1])}" r="5" fill="var(--rouge)" stroke="none"/><g class="c"></g><text x="${g}" y="${H - 4}">${dateFr(pts[0][0], { day: 'numeric', month: 'short' })}</text><text x="${W - d}" y="${H - 4}" text-anchor="end">${dateFr(pts.at(-1)[0], { day: 'numeric', month: 'short' })}</text>`;
+    const montrer = (i) => { lu.textContent = `${dateFr(pts[i][0])} : ${eur(pts[i][1])}` + (deux ? `, payé ${eur(pts[i][2])}` : ''); };
+    montrer(pts.length - 1);
+    el.onpointermove = el.onpointerdown = (ev) => { const x = ev.clientX - el.getBoundingClientRect().left; let i = 0; pts.forEach((_, j) => { if (Math.abs(X(j) - x) < Math.abs(X(i) - x)) i = j; }); $('.c', el).innerHTML = `<path d="M${X(i)} ${h}V${H - b}" stroke="var(--texte)" stroke-width="1"/>`; montrer(i); };
+  };
+  dessiner(); const ro = new ResizeObserver(() => { if (!el.isConnected) return ro.disconnect(); dessiner(); }); ro.observe(el);
+}
+
+/* ---------- vues ---------- */
+function ligne(l) {
+  const v = l.statut === 'vendu' ? l.venteU * l.qte : l.statut === 'ouvert' ? null : valeur(l), g = v == null ? null : v - cout(l);
+  return `<li><button data-lot="${e(l.id)}"><span class="vign">${visuel(l, 54)}</span><span><span class="nom">${e(l.nom)}</span><span class="petit">${l.qte} × ${eur(l.prix)}${l.langue && l.langue !== 'Français' ? ', ' + e(l.langue.toLowerCase()) : ''}</span></span><span class="droite"><b>${l.statut === 'ouvert' ? 'Ouvert' : v == null ? 'Sans prix' : eur(v)}</b>${g == null ? '' : `<span class="petit ${cls(g)}">${signe(g)}</span>`}</span></button></li>`;
+}
+const VUES = {
+  coffre() {
+    const b = bilan(), s = enStock();
+    if (!etat.lots.length) return `<div class="haut"><div class="etq"><h1>Scellix</h1><p class="prix">${grosPrix(0)}</p><p>Ton coffre est vide pour l’instant.</p></div><div class="rayon">${['booster', 'etb', 'display', 'tin'].map((t, i) => dessin(t, 'x' + i * 3, 96)).join('')}</div><div class="planche"></div></div>
+      <section class="vide"><h2>Range ton premier item</h2><p>Scanne le code-barres au dos de la boîte, note le prix payé, et c’est tout.</p><button class="b fort" data-act="scan">Scanner un item</button><button class="b" data-act="chercher">Chercher par nom</button></section>`;
+    return `<div class="haut"><div class="etq"><h1>Mon coffre</h1><span>${b.n} item${b.n > 1 ? 's' : ''}</span><p class="prix">${grosPrix(b.val)}</p><p>Payé <b>${eur(b.c)}</b>, soit <b>${signe(b.gain)}${pct(b.gain, b.c)}</b></p></div>
+      <div class="rayon" tabindex="0" aria-label="Étagère">${[...s].sort((x, y) => (valeur(y) ?? 0) - (valeur(x) ?? 0)).slice(0, 20).map((l) => `<button data-lot="${e(l.id)}" aria-label="${e(l.nom)}">${visuel(l, 104)}</button>`).join('')}</div><div class="planche"></div></div>
+      <section><div class="chiffres"><div><b>${eur0(b.depense)}</b><span class="petit">Dépensé au total</span></div><div><b class="${cls(b.gain)}">${b.gain > 0 ? '+' : ''}${eur0(b.gain)}</b><span class="petit">Plus-value en stock</span></div><div><b class="${cls(b.realise)}">${b.realise > 0 ? '+' : ''}${eur0(b.realise)}</b><span class="petit">Gagné à la vente</span></div></div>
+      ${b.sansPrix ? `<p class="info">${b.sansPrix} item${b.sansPrix > 1 ? 's' : ''} sans prix connu, compté${b.sansPrix > 1 ? 's' : ''} au prix payé.</p>` : ''}</section>
+      <section id="evo"><h2>Évolution</h2><svg class="graph" role="img" aria-label="Valeur du coffre dans le temps"></svg><p class="lu"></p><p class="petit">Trait rouge : valeur. Pointillés : prix payé.</p></section>
+      <section><div class="entete"><h2>Mes items</h2></div><div class="seg">${[['scelle', 'Scellés'], ['ouvert', 'Ouverts'], ['vendu', 'Vendus']].map(([k, n]) => `<button data-statut="${k}" aria-pressed="${filtre.statut === k}">${n} ${etat.lots.filter((l) => l.statut === k).reduce((t, l) => t + l.qte, 0)}</button>`).join('')}</div>
+      <div class="filtres"><input id="q" type="search" placeholder="Chercher" aria-label="Chercher dans mes items" value="${e(filtre.q)}"><select id="tri" aria-label="Trier">${[['valeur', 'Valeur'], ['gain', 'Plus-value'], ['recent', 'Plus récents'], ['nom', 'Nom']].map(([k, n]) => `<option value="${k}" ${filtre.tri === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div><ul class="liste" id="items"></ul></section>`;
+  },
+  achats() {
+    const l = [...etat.lots].sort((a, b) => b.date.localeCompare(a.date)), mois = new Map(), mag = new Map();
+    for (const x of l) { const m = x.date.slice(0, 7); mois.set(m, (mois.get(m) ?? []).concat(x)); const k = x.magasin?.trim() || 'Non précisé'; mag.set(k, (mag.get(k) ?? 0) + cout(x)); }
+    const somme = (a) => a.reduce((t, x) => t + cout(x), 0), barres = (r) => { const mx = Math.max(...r.map((x) => x[1]), 1); return r.map(([n, v]) => `<div class="mois"><span>${e(n)}</span><i style="width:${Math.max(1, 100 * v / mx)}%"></i><b>${eur0(v)}</b></div>`).join(''); };
+    const an = jour().slice(0, 4);
+    return `<div class="haut"><div class="etq" style="padding-bottom:18px"><h1>Mes achats</h1><p class="prix">${grosPrix(somme(l))}</p><p>dont <b>${eur(somme(l.filter((x) => x.date.startsWith(an))))}</b> en ${an}</p></div></div>
+      ${l.length ? `<section style="padding-top:22px"><h2>Par mois</h2>${barres([...mois].slice(0, 12).map(([m, a]) => [dateFr(m, { month: 'short', year: 'numeric' }), somme(a)]))}</section>
+      <section><h2>Par magasin</h2>${barres([...mag].sort((a, b) => b[1] - a[1]).slice(0, 8))}</section>
+      <section><h2>Journal</h2>${[...mois].map(([m, a]) => `<h3 style="margin-top:16px">${e(dateFr(m, { month: 'long', year: 'numeric' }))}</h3><ul class="liste">${a.map((x) => `<li><button data-lot="${e(x.id)}"><span class="vign">${visuel(x, 54)}</span><span><span class="nom">${e(x.nom)}</span><span class="petit">${dateFr(x.date, { day: 'numeric', month: 'short' })}${x.magasin ? ', ' + e(x.magasin) : ''}${x.qte > 1 ? `, ${x.qte} × ${eur(x.prix)}` : ''}</span></span><span class="droite"><b>${eur(cout(x))}</b></span></button></li>`).join('')}</ul>`).join('')}</section>` : '<section class="vide"><p>Tes achats s’afficheront ici, mois par mois.</p><button class="b fort" data-act="scan">Scanner un item</button></section>'}`;
+  },
+  reglages() {
+    const n = Object.keys(etat.codes).length, age = cat.maj ? Math.round((new Date(jour() + 'T12:00') - new Date(cat.maj + 'T12:00')) / 864e5) : null;
+    return `<div class="haut"><div class="etq" style="padding-bottom:18px"><h1>Réglages</h1></div></div>
+      <section style="padding-top:22px"><h2>Prix du marché</h2><p>${cat.maj ? `${cat.produits.length.toLocaleString('fr-FR')} produits, prix du ${dateFr(cat.maj)}.` : 'Le catalogue n’est pas encore chargé.'}</p>${age > 3 ? '<p class="info">Les prix n’ont pas été mis à jour depuis plusieurs jours : le relevé automatique est peut-être arrêté.</p>' : ''}<p class="petit">Moyenne des ventes Cardmarket, sinon tendance, relevée une fois par jour. Elle ne distingue ni la langue ni l’état : ajuste chaque item au besoin. Ce n’est pas une garantie de prix de revente.</p></section>
+      <section><h2>Sauvegarde</h2><p>Ta collection est enregistrée seulement sur cet appareil. Fais une sauvegarde de temps en temps.</p><div class="pile"><button class="b fort" data-act="sauvegarder">Télécharger une sauvegarde</button><label class="b">Restaurer une sauvegarde<input type="file" id="restaurer" accept=".json,application/json"></label><button class="b" data-act="csv">Exporter pour un tableur (CSV)</button></div></section>
+      <section><h2>Codes-barres connus</h2><p>${n} code${n > 1 ? 's' : ''} appris sur cet appareil. Partage-les : tes amis n’auront pas à associer les mêmes boîtes.</p><div class="pile"><button class="b" data-act="partager" ${n ? '' : 'disabled'}>Partager mes codes</button></div></section>
+      <section><p class="petit">Appli indépendante, non affiliée à Nintendo, The Pokémon Company ni Cardmarket.</p></section>`;
+  },
+};
+function listeItems() {
+  const ul = $('#items'); if (!ul) return;
+  const mots = sansAccent(filtre.q).split(/\s+/).filter(Boolean), gain = (l) => (valeur(l) ?? cout(l)) - cout(l);
+  const tri = { valeur: (a, b) => (valeur(b) ?? 0) - (valeur(a) ?? 0), gain: (a, b) => gain(b) - gain(a), recent: (a, b) => b.date.localeCompare(a.date), nom: (a, b) => a.nom.localeCompare(b.nom, 'fr') }[filtre.tri];
+  const r = etat.lots.filter((l) => l.statut === filtre.statut && mots.every((m) => sansAccent(`${l.nom} ${l.serie ?? ''} ${TYPES[l.type]} ${l.magasin ?? ''}`).includes(m))).sort(tri);
+  ul.innerHTML = r.map(ligne).join('') || '<li class="vide petit">Aucun item ici.</li>';
+}
+function afficher(v = vue, haut = v !== vue) {
+  vue = v; $('#vue').innerHTML = VUES[v]();
+  $$('nav [data-vue]').forEach((b) => (b.dataset.vue === v ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
+  if (v === 'coffre' && etat.lots.length) {
+    listeItems();
+    const s = $('#evo'), pts = serieCoffre(); if (new Set(pts.map((p) => p[0])).size > 1) graphe($('.graph', s), $('.lu', s), pts, true); else s.innerHTML = '<h2>Évolution</h2><p class="petit">La courbe se dessine dès le deuxième jour de relevé des prix.</p>';
+  }
+  if (haut) scrollTo(0, 0);
+}
+
+/* ---------- feuille ---------- */
+const dlg = $('#feuille'), corps = $('#contenu'); let arretCam = null, brouillon = null;
+function feuille(titre, html) { arretCam?.(); corps.innerHTML = `<div class="tete"><h2>${e(titre)}</h2><button class="x" data-act="fermer" aria-label="Fermer">×</button></div>${html}`; if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0; }
+dlg.addEventListener('close', () => { arretCam?.(); corps.innerHTML = ''; brouillon = null; });
+let minuteur; function toast(t, action, f) { const z = $('#toast'); z.textContent = t; if (action) { const b = document.createElement('button'); b.textContent = action; b.onclick = () => { z.classList.remove('on'); f(); }; z.append(b); } (dlg.open ? dlg : document.body).append(z); z.classList.add('on'); clearTimeout(minuteur); minuteur = setTimeout(() => z.classList.remove('on'), action ? 7000 : 3500); }
+dlg.addEventListener('close', () => document.body.append($('#toast')));
+
+/* ---------- code-barres ---------- */
+function nettoyer(t) {
+  let c = String(t).replace(/\D/g, ''); if (c.length === 12) c = '0' + c;
+  if (c.length !== 13 && c.length !== 8) return null;
+  const s = [...c].reverse().slice(1).reduce((a, d, i) => a + d * (i % 2 ? 1 : 3), 0); return (10 - s % 10) % 10 === +c.at(-1) ? c : null;
+}
+let zx; const zxing = () => (zx ??= new Promise((ok, non) => { const s = document.createElement('script'); s.src = 'lib/zxing.min.js'; s.onload = () => ok(window.ZXing); s.onerror = () => { zx = null; non(new Error('lecteur')); }; document.head.append(s); }));
+let natif; async function detecteur() {
+  if (natif !== undefined) return natif;
+  try { const f = await window.BarcodeDetector.getSupportedFormats(); natif = f.includes('ean_13') ? new window.BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a'].filter((x) => f.includes(x)) }) : null; } catch { natif = null; }
+  return natif;
+}
+async function lireImage(c, rapide) {
+  const d = await detecteur();
+  if (d) try { for (const r of await d.detect(c)) { const k = nettoyer(r.rawValue); if (k) return k; } if (rapide) return null; } catch { natif = null; }
+  const Z = await zxing(), lect = new Z.MultiFormatReader(), h = new Map([[Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.EAN_8, Z.BarcodeFormat.UPC_A]], [Z.DecodeHintType.TRY_HARDER, true]]);
+  for (const ang of rapide ? [0] : [0, 90, 15, -15, 30, -30]) for (const t of rapide ? [800] : [1200, 700, 1800]) {
+    const k = Math.min(1, t / Math.max(c.width, c.height)), w = Math.round(c.width * k), H = Math.round(c.height * k), a = ang * Math.PI / 180, cs = Math.abs(Math.cos(a)), sn = Math.abs(Math.sin(a));
+    const o = document.createElement('canvas'); o.width = Math.ceil(w * cs + H * sn); o.height = Math.ceil(w * sn + H * cs); const x = o.getContext('2d', { willReadFrequently: true });
+    x.fillStyle = '#fff'; x.fillRect(0, 0, o.width, o.height); x.translate(o.width / 2, o.height / 2); x.rotate(a); x.drawImage(c, -w / 2, -H / 2, w, H);
+    try { const r = lect.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(o))), h), n = nettoyer(r.getText()); if (n) return n; } catch { /* rien sur cette image */ }
+    if (!rapide) await new Promise((f) => setTimeout(f));
+  }
+  return null;
+}
+function scan() {
+  brouillon = null;
+  feuille('Scanner un item', `<div class="cam"><video playsinline muted></video><p>Place le code-barres dans le cadre</p></div><p class="info" id="aide" hidden></p>
+    <div class="pile"><label class="b">Prendre le code en photo<input type="file" id="photocode" accept="image/*" capture="environment"></label><form id="fcode" class="filtres" style="grid-template-columns:minmax(0,1fr) auto"><input id="code" inputmode="numeric" autocomplete="off" placeholder="Ou tape les chiffres" aria-label="Chiffres du code-barres"><button class="b fort">Valider</button></form><button class="b" data-act="chercher">Chercher par nom</button></div>`);
+  camera();
+}
+async function camera() {
+  const boite = $('.cam'), v = $('video', boite); let flux, fini = false;
+  const arret = () => { fini = true; flux?.getTracks().forEach((t) => t.stop()); if (arretCam === arret) arretCam = null; }; arretCam = arret;
+  try { flux = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } } }); } catch {
+    if (!fini) { boite.hidden = true; aide('La caméra en direct n’est pas disponible ici. Prends le code en photo ou tape les chiffres.'); } return;
+  }
+  if (fini) return flux.getTracks().forEach((t) => t.stop());
+  v.srcObject = flux; await v.play().catch(() => {});
+  const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true });
+  while (!fini) {
+    if (v.videoWidth) { c.width = v.videoWidth; c.height = v.videoHeight; x.drawImage(v, 0, 0); let k = null; try { k = await lireImage(c, true); } catch { aide('Le lecteur n’a pas pu se charger. Vérifie ta connexion ou tape les chiffres.'); return arret(); } if (k && !fini) { arret(); navigator.vibrate?.(60); return trouve(k); } }
+    await new Promise((f) => setTimeout(f, 180));
+  }
+}
+const aide = (t) => { const a = $('#aide'); if (a) { a.textContent = t; a.hidden = false; } };
+function trouve(code) {
+  const a = etat.codes[code] ?? codesCommuns[code];
+  if (typeof a === 'number' && P(a)) { const p = P(a); return fiche({ pid: p.id, nom: p.nom, type: p.type, serie: p.serie, code }, true); }
+  if (a?.nom) return fiche({ nom: String(a.nom), type: a.type, code }, true);
+  chercher(code);
+}
+let index; function trouver(q) {
+  index ??= cat.produits.map((p) => [sansAccent(`${p[1]} ${p[2]} ${TYPES[p[3]]} ${p[4]}`), p]);
+  const m = sansAccent(q).split(/[^a-z0-9]+/).filter(Boolean); return m.length ? index.filter(([t]) => m.every((x) => t.includes(x))).map((x) => x[1]).slice(0, 60) : [];
+}
+function chercher(code) {
+  const garde = brouillon;
+  feuille(code ? 'Quel est cet item ?' : 'Chercher un item', `${code ? `<p class="info">Premier scan du code <b>${e(code)}</b>. Choisis l’item : il sera reconnu tout seul la prochaine fois. <a href="https://www.google.com/search?q=${e(code)}" target="_blank" rel="noopener">Chercher ce code sur le web</a></p>` : ''}
+    <input id="qp" type="search" placeholder="ETB, Dracaufeu, nom de la série" aria-label="Nom de l’item" autocomplete="off"><ul class="liste" id="res"></ul><div class="pile"><button class="b" id="alamain">Pas dans la liste : l’ajouter à la main</button></div>`);
+  const voir = () => { const q = $('#qp').value, r = trouver(q); $('#res').innerHTML = r.map((p) => `<li><button data-pid="${p[0]}"><span class="vign">${dessin(p[3], p[4] || p[2] || p[1], 54)}</span><span><span class="nom">${e(p[2] || p[1])}</span><span class="petit">${e(p[2] ? p[1] : TYPES[p[3]])}</span></span><span class="droite"><b>${p[5] ? eur(p[5]) : 'Sans prix'}</b></span></button></li>`).join('') || (q.trim() ? `<li class="vide petit">${cat.produits.length ? 'Aucun résultat. Essaie le nom anglais, ou un seul mot.' : 'Le catalogue n’est pas encore chargé. Ajoute l’item à la main pour l’instant.'}</li>` : ''); };
+  $('#qp').oninput = voir; $('#qp').focus();
+  const suite = (o) => fiche({ ...(garde ?? {}), ...o, code: code || garde?.code || '' });
+  $('#res').onclick = (ev) => { const b = ev.target.closest('[data-pid]'); if (b) { const p = P(+b.dataset.pid); suite({ pid: p.id, nom: p.nom, type: p.type, serie: p.serie }); } };
+  $('#alamain').onclick = () => suite({ pid: null, nom: garde?.nom && !garde.pid ? garde.nom : $('#qp').value.trim(), type: garde?.type ?? 'etb', serie: '' });
+}
+
+/* ---------- fiche d'achat ---------- */
+function fiche(l, reconnu) {
+  brouillon = { ...l }; const p = P(l.pid), magasins = [...new Set(etat.lots.map((x) => x.magasin).filter(Boolean))];
+  const ch = (id, n, v, o = '') => `<label>${n}<input id="${id}" value="${e(v ?? '')}" autocomplete="off" ${o}></label>`, dec = (v) => (v == null ? '' : String(v).replace('.', ','));
+  feuille(l.id ? 'Modifier' : reconnu ? 'Reconnu !' : 'Nouvel achat', `<form id="fiche" novalidate>
+    ${p ? `<div style="display:grid;grid-template-columns:72px 1fr;gap:14px;align-items:center;margin-bottom:16px"><span>${dessin(l.type, l.serie || l.nom, 84)}</span><div><b>${e(l.nom)}</b><p class="petit">${p.prix ? `Marché : ${eur(p.prix)}` : 'Pas encore de prix de marché'}</p><button type="button" id="changer" style="background:none;border:0;padding:0;text-decoration:underline">Ce n’est pas le bon item</button></div></div>` : ''}
+    <div class="grille">${p ? '' : `<div class="large">${ch('f-nom', 'Nom de l’item', l.nom, 'required')}</div><label class="large">Type<select id="f-type">${Object.entries(TYPES).map(([k, n]) => `<option value="${k}" ${k === l.type ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`}
+    ${ch('f-prix', 'Prix payé l’unité', dec(l.prix), 'inputmode="decimal" placeholder="54,99"')}${ch('f-qte', 'Quantité', l.qte ?? 1, 'inputmode="numeric"')}
+    ${ch('f-date', 'Date d’achat', l.date ?? jour(), 'type="date"')}${ch('f-mag', 'Magasin', l.magasin, 'list="mags"')}<datalist id="mags">${magasins.map((m) => `<option value="${e(m)}">`).join('')}</datalist>
+    <label>Langue<select id="f-lang">${LANGUES.map((x) => `<option ${x === (l.langue ?? 'Français') ? 'selected' : ''}>${x}</option>`).join('')}</select></label>${p ? ch('f-aj', 'Ajuster le prix (%)', l.ajust ? dec(l.ajust) : '', 'inputmode="text" placeholder="ex. 10 ou -15"') : ''}
+    <div class="large">${ch('f-man', p ? 'Forcer ma propre valeur (facultatif)' : 'Valeur estimée l’unité (facultatif)', dec(l.manuel), 'inputmode="decimal"')}</div>
+    <label class="large b" style="display:flex">${photos.has(l.id) ? 'Changer la photo' : 'Ajouter une photo'}<input type="file" id="f-photo" accept="image/*"></label><label class="large">Note<textarea id="f-note" rows="2">${e(l.note)}</textarea></label></div>
+    <p class="info" id="err" role="alert" hidden></p><div class="pile"><button class="b fort">${l.id ? 'Enregistrer' : 'Ranger dans le coffre'}</button></div></form>`);
+  let photo; $('#f-photo').onchange = async (ev) => { const f = ev.target.files[0]; if (!f) return; try { photo = await reduire(f); ev.target.parentElement.firstChild.textContent = 'Photo prête'; } catch { toast('Cette photo n’a pas pu être lue.'); } };
+  if ($('#changer')) $('#changer').onclick = () => { const c = l.code; brouillon = { ...l, ...saisie() }; chercher(c); };
+  const val = (id) => $('#' + id)?.value.trim() ?? '';
+  const saisie = () => ({ prix: nombre(val('f-prix')), qte: Math.trunc(nombre(val('f-qte')) ?? 0), date: val('f-date'), magasin: val('f-mag'), langue: val('f-lang'), ajust: nombre(val('f-aj')) ?? 0, manuel: nombre(val('f-man')), note: val('f-note') });
+  $('#fiche').onsubmit = async (ev) => {
+    ev.preventDefault(); $('#err').hidden = true; const s = saisie(), nom = p ? l.nom : val('f-nom'), err = (t, id) => { const z = $('#err'); z.textContent = t; z.hidden = false; $('#' + id).focus(); };
+    if (!nom) return err('Donne un nom à l’item.', 'f-nom'); if (s.prix == null || s.prix < 0) return err('Indique le prix payé (0 si c’est un cadeau).', 'f-prix');
+    if (!(s.qte >= 1 && s.qte < 10000)) return err('La quantité doit être d’au moins 1.', 'f-qte'); if (!/^\d{4}-\d\d-\d\d$/.test(s.date) || s.date > jour()) return err('Vérifie la date d’achat.', 'f-date');
+    if (s.ajust <= -100) return err('L’ajustement doit rester au-dessus de -100 %.', 'f-aj');
+    const lot = { statut: 'scelle', ...l, ...s, nom, type: p ? l.type : val('f-type'), id: l.id ?? uid(), pid: p ? l.pid : l.pid ?? null };
+    const i = etat.lots.findIndex((x) => x.id === lot.id); if (i < 0) etat.lots.push(lot); else etat.lots[i] = lot;
+    if (lot.code) etat.codes[lot.code] = lot.pid ?? { nom: lot.nom, type: lot.type };
+    if (photo) try { await ecrireKv('photo:' + lot.id, photo); photos.set(lot.id, URL.createObjectURL(photo)); } catch { toast('La photo n’a pas pu être enregistrée.'); }
+    await sauver(); navigator.storage?.persist?.().catch(() => {}); dlg.close(); await chargerHist(); afficher(l.id ? vue : 'coffre'); toast(l.id ? 'Modifié.' : 'Rangé dans le coffre.');
+  };
+}
+async function reduire(f, t = 900) { const u = URL.createObjectURL(f); try { const i = new Image(); i.src = u; await i.decode(); const k = Math.min(1, t / Math.max(i.naturalWidth, i.naturalHeight)), c = document.createElement('canvas'); c.width = Math.max(1, i.naturalWidth * k); c.height = Math.max(1, i.naturalHeight * k); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); return await new Promise((ok, non) => c.toBlob((b) => (b ? ok(b) : non()), 'image/jpeg', .82)); } finally { URL.revokeObjectURL(u); } }
+
+/* ---------- détail d'un item ---------- */
+function detail(id) {
+  const l = etat.lots.find((x) => x.id === id); if (!l) return; const p = P(l.pid), v = l.statut === 'vendu' ? l.venteU * l.qte : valeur(l), g = v == null ? null : v - cout(l), h = hist.get(l.pid) ?? [];
+  const r = (a, b) => (b == null || b === '' ? '' : `<dt>${a}</dt><dd>${b}</dd>`);
+  feuille(l.nom, `<div style="display:grid;grid-template-columns:110px 1fr;gap:16px;align-items:center"><span>${photos.has(l.id) ? `<img src="${photos.get(l.id)}" alt="Ma photo" style="width:110px;border-radius:6px">` : dessin(l.type, l.serie || l.nom, 112)}</span><div>${l.statut === 'ouvert' ? '<p class="prix" style="font-size:36px">Ouvert</p>' : `<p class="prix" style="font-size:44px">${v == null ? 'Sans prix' : eur(v)}</p>${g == null ? '' : `<b class="${cls(g)}">${signe(g)}${pct(g, cout(l))}</b>`}<p class="petit">${l.statut === 'vendu' ? `Vendu le ${dateFr(l.venteDate)}` : l.manuel > 0 ? 'Valeur saisie par toi' : p?.prix ? `Prix du ${dateFr(cat.maj)}` : ''}</p>`}</div></div>
+    ${h.length > 1 ? '<h3 style="margin-top:20px">Prix du marché à l’unité</h3><svg class="graph" role="img" aria-label="Prix du marché dans le temps"></svg><p class="lu"></p>' : ''}
+    <dl>${r('Payé', `${l.qte} × ${eur(l.prix)}`)}${r('Acheté le', dateFr(l.date))}${r('Magasin', e(l.magasin))}${r('Langue', e(l.langue))}${r('Type', TYPES[l.type])}${r('Série', e(l.serie))}${l.ajust ? r('Ajustement', `${l.ajust > 0 ? '+' : ''}${e(String(l.ajust).replace('.', ','))} %`) : ''}${p?.bas ? r('Offre la plus basse', eur(p.bas)) : ''}${p?.tendance ? r('Tendance', eur(p.tendance)) : ''}${r('Code-barres', e(l.code))}${r('Note', e(l.note))}</dl>
+    <div class="pile">${l.statut === 'scelle' ? '<div class="duo"><button class="b fort" id="vendre">Vendre</button><button class="b" id="ouvrir">Je l’ai ouvert</button></div>' : '<button class="b" id="remettre">Remettre en scellé</button>'}<div class="duo"><button class="b" id="modifier">Modifier</button><button class="b danger" id="supprimer">Supprimer</button></div>${l.pid ? `<a class="b" target="_blank" rel="noopener" href="https://www.cardmarket.com/fr/Pokemon/Products?idProduct=${+l.pid}">Voir sur Cardmarket</a>` : ''}</div>`);
+  if (h.length > 1) graphe($('.graph', corps), $('.lu', corps), h, false);
+  const fin = async (t, avant) => { await sauver(); dlg.close(); afficher(); toast(t, 'Annuler', async () => { etat.lots = avant; await sauver(); afficher(); }); }, copie = () => structuredClone(etat.lots);
+  const sortir = (n, champs) => { if (n === l.qte) Object.assign(l, champs); else { l.qte -= n; etat.lots.push({ ...l, id: uid(), qte: n, ...champs }); } };
+  $('#modifier').onclick = () => fiche(l);
+  $('#supprimer').onclick = () => { const a = copie(); etat.lots = etat.lots.filter((x) => x !== l); fin('Supprimé.', a); };
+  if ($('#remettre')) $('#remettre').onclick = () => { const a = copie(); l.statut = 'scelle'; delete l.venteU; delete l.venteDate; delete l.ouvertDate; fin('Remis en scellé.', a); };
+  const sortie = (vente) => {
+    if (!vente && l.qte === 1) { const a = copie(); sortir(1, { statut: 'ouvert', ouvertDate: jour() }); return fin('Marqué comme ouvert.', a); }
+    feuille(vente ? 'Vendre' : 'Ouvrir', `<form id="fs" novalidate><p style="margin-bottom:14px"><b>${e(l.nom)}</b></p><div class="grille"><label>Quantité (sur ${l.qte})<input id="s-q" inputmode="numeric" value="${vente ? l.qte : 1}"></label>${vente ? '<label>Prix reçu l’unité<input id="s-p" inputmode="decimal" placeholder="Frais déduits"></label>' : ''}<label class="large">Date<input id="s-d" type="date" value="${jour()}"></label></div><p class="info" id="err" role="alert" hidden></p><div class="pile"><button class="b fort">${vente ? 'Noter la vente' : 'Marquer comme ouvert'}</button></div></form>`);
+    $('#fs').onsubmit = (ev) => { ev.preventDefault(); const n = nombre($('#s-q').value), pr = vente ? nombre($('#s-p').value) : 0, d = $('#s-d').value, err = (t) => { $('#err').textContent = t; $('#err').hidden = false; };
+      if (!Number.isInteger(n) || n < 1 || n > l.qte) return err(`Indique une quantité entre 1 et ${l.qte}.`); if (pr == null || pr < 0) return err('Indique le prix reçu.'); if (!d || d < l.date || d > jour()) return err('La date doit être entre l’achat et aujourd’hui.');
+      const a = copie(); sortir(n, vente ? { statut: 'vendu', venteU: pr, venteDate: d } : { statut: 'ouvert', ouvertDate: d }); fin(vente ? 'Vente notée.' : 'Marqué comme ouvert.', a); };
+  };
+  if ($('#vendre')) { $('#vendre').onclick = () => sortie(true); $('#ouvrir').onclick = () => sortie(false); }
+}
+
+/* ---------- sauvegarde, export, partage ---------- */
+function telecharger(nom, contenu, type) { if (cat.demo) return toast('Le téléchargement marchera dans la vraie appli, pas dans cette démo.'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([contenu], { type })); a.download = nom; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+const enTexte = (b) => new Promise((ok, non) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = non; r.readAsDataURL(b); });
+async function sauvegarder() { const ph = {}; for (const l of etat.lots) { const b = await lireKv('photo:' + l.id).catch(() => null); if (b) ph[l.id] = await enTexte(b); } telecharger(`scellix-${jour()}.json`, JSON.stringify({ appli: 'scellix', ...etat, photos: ph }), 'application/json'); }
+const codeValide = (c, a) => nettoyer(c) === c && ((Number.isInteger(a) && a > 0) || (typeof a?.nom === 'string' && a.nom.length < 200));
+function verifierLot(l) {
+  const n = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null), t = (v) => (typeof v === 'string' ? v.slice(0, 500) : ''), d = (v) => (/^\d{4}-\d\d-\d\d$/.test(v) ? v : undefined);
+  if (!l || !t(l.nom) || n(l.prix) == null || !(l.qte >= 1) || !d(l.date)) return null;
+  const st = ['scelle', 'ouvert', 'vendu'].includes(l.statut) ? l.statut : 'scelle';
+  return { id: /^[a-z0-9]{6,24}$/.test(l.id) ? l.id : uid(), pid: Number.isInteger(l.pid) ? l.pid : null, nom: t(l.nom), type: l.type in TYPES ? l.type : 'autre', serie: t(l.serie), code: nettoyer(l.code ?? '') ?? '', prix: l.prix, qte: Math.trunc(l.qte), date: d(l.date), magasin: t(l.magasin), langue: t(l.langue), ajust: n(l.ajust) ?? 0, manuel: n(l.manuel), note: t(l.note), statut: st, ...(st === 'vendu' ? { venteU: n(l.venteU) ?? 0, venteDate: d(l.venteDate) ?? d(l.date) } : {}), ...(st === 'ouvert' ? { ouvertDate: d(l.ouvertDate) ?? d(l.date) } : {}) };
+}
+async function restaurer(f) {
+  try {
+    const o = JSON.parse(await f.text()); if (o.appli !== 'scellix' || !Array.isArray(o.lots)) throw 0;
+    const la = new Set(etat.lots.map((l) => l.id)); let n = 0;
+    for (const x of o.lots) { const l = verifierLot(x); if (!l || la.has(l.id)) continue; etat.lots.push(l); n++; const ph = o.photos?.[l.id]; if (typeof ph === 'string' && ph.startsWith('data:image/jpeg;base64,')) { const b = new Blob([Uint8Array.from(atob(ph.split(',')[1]), (c) => c.charCodeAt(0))], { type: 'image/jpeg' }); await ecrireKv('photo:' + l.id, b); photos.set(l.id, URL.createObjectURL(b)); } }
+    for (const [c, a] of Object.entries(o.codes ?? {})) if (codeValide(c, a)) etat.codes[c] ??= typeof a === 'number' ? a : { nom: a.nom, type: a.type in TYPES ? a.type : 'autre' };
+    await sauver(); await chargerHist(); afficher('coffre', true); toast(n ? `${n} achat${n > 1 ? 's' : ''} restauré${n > 1 ? 's' : ''}.` : 'Tout était déjà là, rien à ajouter.');
+  } catch { toast('Ce fichier n’est pas une sauvegarde de Scellix.'); }
+}
+function csv() {
+  const q = (v) => { let s = typeof v === 'number' ? String(v).replace('.', ',') : String(v ?? ''); if (typeof v !== 'number' && /^[=+\-@\t]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; }, a2 = (v) => (v == null ? '' : Math.round(v * 100) / 100);
+  telecharger(`scellix-${jour()}.csv`, '\ufeff' + [['Nom', 'Type', 'Série', 'Langue', 'Statut', 'Quantité', 'Prix payé unité', 'Total payé', 'Date achat', 'Magasin', 'Valeur unité', 'Prix de vente unité', 'Date vente', 'Code-barres', 'Note'], ...etat.lots.map((l) => [l.nom, TYPES[l.type], l.serie, l.langue, { scelle: 'Scellé', ouvert: 'Ouvert', vendu: 'Vendu' }[l.statut], l.qte, l.prix, a2(cout(l)), l.date, l.magasin, l.statut === 'scelle' ? a2(valeurU(l)) : '', l.venteU ?? '', l.venteDate ?? '', l.code, l.note])].map((r) => r.map(q).join(';')).join('\r\n'), 'text/csv');
+}
+async function partager() {
+  const t = Object.entries(etat.codes).filter(([, a]) => typeof a === 'number').map(([c, a]) => `${c}.${a.toString(36)}`).join('_');
+  if (!t) return toast('Seuls les items du catalogue peuvent être partagés.'); const url = location.href.split('#')[0] + '#codes-' + t;
+  try { if (navigator.share && !cat.demo) return await navigator.share({ title: 'Mes codes-barres Scellix', url }); } catch (x) { if (x.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(url); toast('Lien copié.'); } catch { toast('Le partage n’est pas possible ici.'); }
+}
+async function recevoirCodes() {
+  const m = /^#codes-([\d.a-z_]+)$/.exec(location.hash); if (!m) return; history.replaceState(null, '', location.pathname + location.search); let n = 0;
+  for (const x of m[1].split('_')) { const [c, i] = x.split('.'), pid = parseInt(i, 36); if (codeValide(c, pid) && P(pid) && !(c in etat.codes)) { etat.codes[c] = pid; n++; } }
+  if (n) await sauver(); toast(n ? `${n} code${n > 1 ? 's' : ''}-barres ajouté${n > 1 ? 's' : ''}.` : 'Tu avais déjà tous ces codes.');
+}
+
+/* ---------- événements ---------- */
+const ACT = { scan, chercher: () => chercher(), fermer: () => dlg.close(), sauvegarder, csv, partager };
+document.addEventListener('click', (ev) => {
+  const b = ev.target.closest('button'); if (!b) return;
+  if (b.id === 'ajouter') scan(); else if (b.dataset.vue) afficher(b.dataset.vue, true); else if (b.dataset.act) ACT[b.dataset.act](); else if (b.dataset.lot) detail(b.dataset.lot);
+  else if (b.dataset.statut) { filtre.statut = b.dataset.statut; $$('[data-statut]').forEach((x) => x.setAttribute('aria-pressed', x === b)); listeItems(); }
+});
+document.addEventListener('input', (ev) => { if (ev.target.id === 'q') { filtre.q = ev.target.value; listeItems(); } if (ev.target.id === 'tri') { filtre.tri = ev.target.value; listeItems(); } });
+document.addEventListener('submit', (ev) => { if (ev.target.id !== 'fcode') return; ev.preventDefault(); const c = nettoyer($('#code').value); c ? trouve(c) : aide('Ce code n’est pas complet ou contient une erreur. Il faut 13 chiffres (ou 12, ou 8).'); });
+document.addEventListener('change', async (ev) => {
+  const f = ev.target.files?.[0]; if (!f) return;
+  if (ev.target.id === 'restaurer') { await restaurer(f); ev.target.value = ''; }
+  if (ev.target.id === 'photocode') { aide('Lecture de la photo…'); const u = URL.createObjectURL(f); try { const i = new Image(); i.src = u; await i.decode(); const c = document.createElement('canvas'), k = Math.min(1, 2400 / Math.max(i.naturalWidth, i.naturalHeight)); c.width = i.naturalWidth * k; c.height = i.naturalHeight * k; c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); const r = await lireImage(c); if (!$('#photocode')) return; r ? trouve(r) : aide('Aucun code lisible sur cette photo. Rapproche-toi, évite les reflets du film plastique, ou tape les chiffres.'); } catch { aide('Cette photo n’a pas pu être lue. Tape les chiffres.'); } finally { URL.revokeObjectURL(u); ev.target.value = ''; } }
+});
+
+/* ---------- démarrage ---------- */
+async function catalogue() {
+  const get = async (u) => { const r = await fetch(u); if (!r.ok) throw 0; return r.json(); };
+  try { cat = await get('data/catalogue.json'); parId = new Map(cat.produits.map((p) => [p[0], p])); index = null; } catch { toast('Prix indisponibles : vérifie ta connexion.'); }
+  try { codesCommuns = await get('data/codes.json'); } catch { /* facultatif */ }
+}
+(async () => {
+  base = await ouvrir();
+  try { etat = { ...etat, ...(await lireKv('etat') ?? {}) }; } catch { base = null; }
+  await catalogue();
+  if (cat.demo) { $('#demo').hidden = false; if (!etat.lots.length) etat.lots = structuredClone(cat.demo); }
+  for (const l of etat.lots) { const b = await lireKv('photo:' + l.id).catch(() => null); if (b) photos.set(l.id, URL.createObjectURL(b)); }
+  afficher('coffre'); await recevoirCodes(); await chargerHist(); if (!dlg.open && vue === 'coffre') afficher();
+  if (!cat.demo && 'serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+  let vu = jour(); document.addEventListener('visibilitychange', async () => { if (document.hidden || jour() === vu) return; vu = jour(); hist.clear(); await catalogue(); await chargerHist(); if (!dlg.open) afficher(); });
+})();
+}
