@@ -197,15 +197,17 @@ const quand = (t) => { const n = ageJours(jour(t)); return `${n === 0 ? 'aujourd
 function blocReleve() {
   const gs = grouper(enStock()).filter((g) => g.tete.pid); if (!gs.length || !S) return '';
   const t = Math.max(0, ...Object.values(releve).map((q) => q.t)), der = t ? new Date(t) : null, fr = gs.filter((g) => !(g.tete.manuel > 0) && g.tete.ajust == null && (venteFR(g.tete) || coteFR(g.tete))).length, autres = gs.length - fr;
-  const pro = new Date(); pro.setUTCHours(5, 41, 0, 0); if (pro <= Date.now() + 0) pro.setUTCDate(pro.getUTCDate() + 1);
+  const pro = [5, 11, 17, 29].map((h) => { const x = new Date(); x.setUTCHours(h, 41, 0, 0); return x; }).find((x) => x > Date.now());
+  // Date des prix français reçus : le relevé peut passer avant que la source ait publié du neuf.
+  const frais = gs.flatMap((g) => [venteFR(g.tete)?.d, coteFR(g.tete)?.d]).filter(Boolean).sort().at(-1), neuf = frais && frais >= jour();
   const { l, compares, total } = bougent(), retard = der && Date.now() - t > 30 * 36e5;
   return `<section id="releve"><h2>${der ? `Relevé ${ageJours(jour(der)) === 0 ? 'du jour' : ageJours(jour(der)) === 1 ? 'd’hier' : `du ${jourMois(jour(der))}`}` : 'Relevé des prix'}</h2>
-      ${l.length ? `<p class="mvt"><b class="${cls(total)}">${signe(total)}</b> <span>depuis le relevé précédent</span></p><ul class="liste">${l.slice(0, 3).map(ligneMvt).join('')}</ul>${l.length > 3 ? `<div class="pile"><button class="b" data-act="toutbouge">Voir les ${l.length} changements</button></div>` : ''}` : `<p>${compares ? 'Aucun prix n’a bougé depuis le relevé précédent.' : 'Il faut deux relevés pour comparer. Les changements de prix s’afficheront après le prochain.'}</p>`}
+      ${l.length ? `<p class="mvt"><b class="${cls(total)}">${signe(total)}</b> <span>depuis la veille</span></p><ul class="liste">${l.slice(0, 3).map(ligneMvt).join('')}</ul>${l.length > 3 ? `<div class="pile"><button class="b" data-act="toutbouge">Voir les ${l.length} changements</button></div>` : ''}` : `<p>${compares ? (frais && !neuf ? `Rien n’a bougé pour l’instant : la source n’a pas encore publié de nouveaux prix français. Les plus récents datent ${ageJours(frais) === 1 ? 'd’hier' : `du ${jourMois(frais)}`}.` : 'Aucun prix n’a bougé depuis le relevé d’hier.') : 'Il faut deux relevés pour comparer. Les changements de prix s’afficheront après le prochain.'}</p>`}
       ${retard ? '<p class="info">Le dernier relevé automatique n’est pas passé. Les prix affichés datent du relevé précédent.</p>' : ''}
-      <p class="petit">${der ? `Prix français relevés ${quand(der)} à ${heure(der)}. ` : ''}${cat.maj ? `Prix Cardmarket du ${jourMois(cat.maj)}. ` : ''}Prochain relevé ${quand(pro)} vers ${heure(pro)}.</p>
+      <p class="petit">${der ? `Prix français vérifiés ${quand(der)} à ${heure(der)}. ` : ''}${cat.maj ? `Prix Cardmarket du ${jourMois(cat.maj)}. ` : ''}Prochain passage ${quand(pro)} vers ${heure(pro)}.</p>
       <p class="petit">${fr} item${fr > 1 ? 's' : ''} au prix français${autres ? `, ${autres} au prix toutes langues, estimé ou saisi par toi` : ''}.</p></section>`;
 }
-function toutBouge() { const { l, total } = bougent(); feuille('Ce qui a bougé', `<p class="mvt"><b class="${cls(total)}">${signe(total)}</b> <span>depuis le relevé précédent</span></p><ul class="liste">${l.map(ligneMvt).join('')}</ul>`); }
+function toutBouge() { const { l, total } = bougent(); feuille('Ce qui a bougé', `<p class="mvt"><b class="${cls(total)}">${signe(total)}</b> <span>depuis la veille</span></p><ul class="liste">${l.map(ligneMvt).join('')}</ul>`); }
 // Un compte est nécessaire pour entrer. Une session expirée ou un téléphone hors ligne laisse l'accès à la collection déjà ouverte.
 const ferme = () => !!S && !session && !cat.demo;
 function accueil() {

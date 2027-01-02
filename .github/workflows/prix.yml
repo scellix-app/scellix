@@ -1,7 +1,10 @@
 name: Relevé quotidien des prix
 on:
   schedule:
+    # Plusieurs passages : GitHub peut retarder ou sauter un horaire, et rien n'est publié si les prix n'ont pas changé.
     - cron: '23 4 * * *'
+    - cron: '37 7 * * *'
+    - cron: '52 11 * * *'
   workflow_dispatch:
   push:
     paths: [scripts/releve.mjs]
