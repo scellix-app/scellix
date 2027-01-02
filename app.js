@@ -176,6 +176,36 @@ function rang(g, n) {
   const d = gainBoite(g), nv = g.lots.some((l) => l.id === neuf);
   return `<li><button ${attrG(g)} class="rang${nv ? ' neuf' : ''}"><em>${n}</em><span class="vign">${visuel(g.tete, 54)}</span><span><span class="nom">${nomCourt(g.tete)}</span><span class="petit"><b class="qte">×${g.qte}</b> ${g.connu ? `vaut ${environ(g.tete)}${eur0(g.val / g.qte)}` : 'sans prix'}</span>${cibleG(g) ? '<span class="cible">Cible atteinte</span>' : ''}</span><span class="droite">${g.connu ? `<b class="${cls(d)}">${gainTxt(d)}</b><span class="petit">par boîte</span>` : ''}</span></button></li>`;
 }
+/* Dernier relevé : ce qui a changé par rapport au relevé précédent, avec la même règle de prix des deux côtés. */
+let releve = {};
+function mouvement(l) { // [avant, après] pour une boîte, ou null si la comparaison n'a pas de sens
+  if (l.manuel > 0 || !l.pid) return null; const q = releve[l.pid], libre = l.ajust == null, m = libre ? venteFR(l) : null;
+  if (m) return q?.m === m.p && q.pm > 0 ? [q.pm, m.p] : null;
+  const d1 = cat.maj && cat.maj < jour() ? cat.maj : jour(), d0 = decaler(d1, -1), a0 = lisse(l.pid, d0), a1 = lisse(l.pid, d1); if (a0 == null || a1 == null) return null;
+  const c = libre ? coteFR(l) : null; if (!c) return [valeurAu(l, d0, a0), valeurAu(l, d1, a1)];
+  const av = c.s !== 'v' ? c : q?.pb > 0 && q.pbd ? { p: q.pb, d: q.pbd } : null; return av ? [suivre(l.pid, av, d0), suivre(l.pid, c, d1)] : null;
+}
+function bougent() {
+  const gs = grouper(enStock()).map((g) => ({ g, x: mouvement(g.tete) })), vus = gs.filter((t) => t.x);
+  const l = vus.map(({ g, x }) => ({ g, x, d: (x[1] - x[0]) * g.qte })).filter((t) => Math.abs(t.x[1] - t.x[0]) >= 0.05).sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
+  return { l, compares: vus.length, total: l.reduce((t, y) => t + y.d, 0) };
+}
+const ligneMvt = ({ g, x, d }) => `<li><button ${attrG(g)}><span class="vign">${visuel(g.tete, 54)}</span><span><span class="nom">${nomCourt(g.tete)}</span><span class="petit">${eur(x[0])} → ${eur(x[1])}${g.qte > 1 ? ' la boîte' : ''}</span></span><span class="droite"><b class="${cls(d)}">${signe(d)}</b>${g.qte > 1 ? `<span class="petit">pour ${g.qte}</span>` : ''}</span></button></li>`;
+const heure = (t) => t.toLocaleTimeString('fr-FR', { hour: 'numeric', minute: '2-digit' }).replace(':', ' h ');
+const jourMois = (d) => dateFr(d, { day: 'numeric', month: 'long' }).replace(/^1 /, '1er ');
+const quand = (t) => { const n = ageJours(jour(t)); return `${n === 0 ? 'aujourd’hui' : n === 1 ? 'hier' : n === -1 ? 'demain' : `le ${jourMois(jour(t))}`}`; };
+function blocReleve() {
+  const gs = grouper(enStock()).filter((g) => g.tete.pid); if (!gs.length || !S) return '';
+  const t = Math.max(0, ...Object.values(releve).map((q) => q.t)), der = t ? new Date(t) : null, fr = gs.filter((g) => !(g.tete.manuel > 0) && g.tete.ajust == null && (venteFR(g.tete) || coteFR(g.tete))).length, autres = gs.length - fr;
+  const pro = new Date(); pro.setUTCHours(5, 41, 0, 0); if (pro <= Date.now() + 0) pro.setUTCDate(pro.getUTCDate() + 1);
+  const { l, compares, total } = bougent(), retard = der && Date.now() - t > 30 * 36e5;
+  return `<section id="releve"><h2>${der ? `Relevé ${ageJours(jour(der)) === 0 ? 'du jour' : ageJours(jour(der)) === 1 ? 'd’hier' : `du ${jourMois(jour(der))}`}` : 'Relevé des prix'}</h2>
+      ${l.length ? `<p class="mvt"><b class="${cls(total)}">${signe(total)}</b> <span>depuis le relevé précédent</span></p><ul class="liste">${l.slice(0, 3).map(ligneMvt).join('')}</ul>${l.length > 3 ? `<div class="pile"><button class="b" data-act="toutbouge">Voir les ${l.length} changements</button></div>` : ''}` : `<p>${compares ? 'Aucun prix n’a bougé depuis le relevé précédent.' : 'Il faut deux relevés pour comparer. Les changements de prix s’afficheront après le prochain.'}</p>`}
+      ${retard ? '<p class="info">Le dernier relevé automatique n’est pas passé. Les prix affichés datent du relevé précédent.</p>' : ''}
+      <p class="petit">${der ? `Prix français relevés ${quand(der)} à ${heure(der)}. ` : ''}${cat.maj ? `Prix Cardmarket du ${jourMois(cat.maj)}. ` : ''}Prochain relevé ${quand(pro)} vers ${heure(pro)}.</p>
+      <p class="petit">${fr} item${fr > 1 ? 's' : ''} au prix français${autres ? `, ${autres} au prix toutes langues, estimé ou saisi par toi` : ''}.</p></section>`;
+}
+function toutBouge() { const { l, total } = bougent(); feuille('Ce qui a bougé', `<p class="mvt"><b class="${cls(total)}">${signe(total)}</b> <span>depuis le relevé précédent</span></p><ul class="liste">${l.map(ligneMvt).join('')}</ul>`); }
 // Un compte est nécessaire pour entrer. Une session expirée ou un téléphone hors ligne laisse l'accès à la collection déjà ouverte.
 const ferme = () => !!S && !session && !cat.demo;
 function accueil() {
@@ -191,6 +221,7 @@ const VUES = {
       <section class="vide"><button class="b fort" data-act="scan">Scanner un item</button><button class="b" data-act="chercher">Chercher par nom</button></section>`;
     return `<div class="haut"><div class="etq">${marque(`${b.n} pièce${b.n > 1 ? 's' : ''}`)}<h1 class="prix">${grosPrix(b.val)}</h1><p>Payé ${eur(b.c)}, soit <b>${signe(b.gain)}${pct(b.gain, b.c)}</b></p></div>
       ${pod.length ? `<div>${podium(pod)}</div>` : ''}</div>
+      ${blocReleve()}
       <section><div class="entete"><h2>Mes items</h2></div>${etat.lots.some((l) => l.statut !== 'scelle') ? `<div class="seg">${[['scelle', 'Scellés'], ['ouvert', 'Ouverts'], ['vendu', 'Vendus']].map(([k, n]) => [k, n, etat.lots.filter((l) => l.statut === k).reduce((t, l) => t + l.qte, 0)]).filter(([k, , q]) => q || k === 'scelle').map(([k, n, q]) => `<button data-statut="${k}" aria-pressed="${filtre.statut === k}">${n} ${q}</button>`).join('')}</div>` : ''}
       <div class="filtres"><input id="q" type="search" placeholder="Chercher" aria-label="Chercher dans mes items" value="${e(filtre.q)}"><select id="tri" aria-label="Trier">${[['vendre', 'À vendre'], ['valeur', 'Valeur'], ['gain', 'Plus-value'], ['recent', 'Plus récents'], ['nom', 'Nom']].map(([k, n]) => `<option value="${k}" ${filtre.tri === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div><ul class="liste" id="items"></ul><div class="pile" id="suite" hidden><button class="b" data-act="toutvoir"></button></div></section>
       <section><div class="chiffres"><div><b>${eur0(b.depense)}</b><span class="petit">Dépensé au total</span></div><div><b class="${cls(b.gain)}">${b.gain > 0 ? '+' : ''}${eur0(b.gain)}</b><span class="petit">Plus-value en stock</span></div><div><b class="${cls(b.realise)}">${b.realise > 0 ? '+' : ''}${eur0(b.realise)}</b><span class="petit">Gagné à la vente</span></div></div>
@@ -577,8 +608,15 @@ async function envoyerCotes(qui) {
   for (let k = 0; k < a.length; k += 500) { const b = a.slice(k, k + 500); await api('/rest/v1/rpc/proposer_cotes', { methode: 'POST', jeton: await jeton(), corps: { liste: b.map(([i, c]) => ({ i: +i, p: c.p, t: c.t })) } }); if (session?.uid !== qui) return; for (const [i, c] of b) etat.cotesEnvoyees[i] = c.t; }
   await ranger();
 }
+async function chargerReleve() {
+  if (!session || session.expiree) return; try {
+    const n = (v) => (v == null ? null : +v), d = (v) => (/^\d{4}-\d\d-\d\d$/.test(v ?? '') ? v : null), tous = {};
+    for (const x of await api('/rest/v1/rpc/lire_releve', { methode: 'POST', jeton: await jeton(), corps: {} })) if (Number.isInteger(x.i) && Date.parse(x.le)) tous[x.i] = { t: Date.parse(x.le), m: n(x.m), pm: n(x.pm), pb: n(x.pb), pbd: d(x.pbd) };
+    releve = tous; await ecrireKv('releve', tous);
+  } catch { /* la copie locale suffit */ }
+}
 async function chargerCotes() {
-  if (!S) return; await chargerVentes(); try { const tous = {}; let apres = 0; for (let k = 0; k < 10; k++) { const r = await api('/rest/v1/rpc/lire_cotes', { methode: 'POST', corps: { apres } }); for (const { i, p, d, s } of r) if (Number.isInteger(i) && coteValide({ p: +p, d })) tous[i] = { p: +p, d, s: s === 'v' ? 'v' : 'm' }; if (r.length < 1000) break; apres = r.at(-1).i; } cotesCommunes = tous; await ecrireKv('cotesCommunes', tous); if (!dlg.open && !mom.open) { afficher(); guetterCibles(); } } catch { /* la copie locale suffit */ }
+  if (!S) return; await Promise.all([chargerVentes(), chargerReleve()]); try { const tous = {}; let apres = 0; for (let k = 0; k < 10; k++) { const r = await api('/rest/v1/rpc/lire_cotes', { methode: 'POST', corps: { apres } }); for (const { i, p, d, s } of r) if (Number.isInteger(i) && coteValide({ p: +p, d })) tous[i] = { p: +p, d, s: s === 'v' ? 'v' : 'm' }; if (r.length < 1000) break; apres = r.at(-1).i; } cotesCommunes = tous; await ecrireKv('cotesCommunes', tous); if (!dlg.open && !mom.open) { afficher(); guetterCibles(); } } catch { /* la copie locale suffit */ }
 }
 /* photos partagées : rien ne part sans un geste explicite, photo par photo */
 const peutPartager = (l) => !!(S && session && !session.expiree && l.pid), vusPhotos = new Map();
@@ -678,7 +716,7 @@ function connexion(creer) {
     clearTimeout(attente); session = versSession(d, p); await ecrireKv('session', session); etatSynchro = ''; await chargerEtat();
     if (prendre.length) { const la = new Set(etat.lots.map((l) => l.id)); etat.lots.push(...prendre.filter((l) => !la.has(l.id))); etat.codes = { ...codes, ...etat.codes }; prendreCotes(cotesIci); dater(); }
     await ranger(); if (prendre.length && invite) await ecrireKv('etat', undefined);
-    dlg.close(); await chargerHist(); afficher('coffre', true); toast(creer ? 'Compte créé.' : 'Connecté.'); await synchro(); guetterCibles();
+    dlg.close(); await chargerHist(); afficher('coffre', true); toast(creer ? 'Compte créé.' : 'Connecté.'); await synchro(); chargerCotes(); guetterCibles();
   });
 }
 async function deconnexion() {
@@ -700,7 +738,7 @@ function supprimerCompte() {
 }
 
 /* ---------- événements ---------- */
-const ACT = { toutvoir() { toutVoir = true; const n = $$('#items li').length; listeItems(); $$('#items button')[n]?.focus({ preventScroll: true }); }, tour, fermerMoment: () => mom.close(), inscription: () => connexion(true), connexion: () => connexion(false), deconnexion, motdepasse, supprimerCompte, mesPhotos, scan, chercher: () => chercher(), fermer: () => dlg.close(), sauvegarder, csv };
+const ACT = { toutbouge: toutBouge, toutvoir() { toutVoir = true; const n = $$('#items li').length; listeItems(); $$('#items button')[n]?.focus({ preventScroll: true }); }, tour, fermerMoment: () => mom.close(), inscription: () => connexion(true), connexion: () => connexion(false), deconnexion, motdepasse, supprimerCompte, mesPhotos, scan, chercher: () => chercher(), fermer: () => dlg.close(), sauvegarder, csv };
 document.addEventListener('click', (ev) => {
   const b = ev.target.closest('button'); if (!b) return;
   if (b.id === 'ajouter') scan(); else if (b.dataset.vue) afficher(b.dataset.vue, true); else if (b.dataset.act) ACT[b.dataset.act](); else if (b.dataset.groupe) groupe(b.dataset.groupe); else if (b.dataset.lot) detail(b.dataset.lot);
@@ -718,6 +756,7 @@ document.addEventListener('change', async (ev) => {
 async function catalogue() {
   const get = async (u) => { const r = await fetch(u); if (!r.ok) throw 0; return r.json(); };
   try { cat = await get('data/catalogue.json'); parId = new Map(cat.produits.map((p) => [p[0], p])); index = null; } catch { toast('Prix indisponibles : vérifie ta connexion.'); }
+  releve = await lireKv('releve').catch(() => null) ?? {};
   ventesCommunes = await lireKv('ventesCommunes').catch(() => null) ?? {};
   cotesCommunes = await lireKv('cotesCommunes').catch(() => null) ?? {};
   try { codesCommuns = { ...await get('data/codes.json'), ...(await lireKv('codesCommuns').catch(() => null) ?? {}) }; } catch { /* facultatif */ }

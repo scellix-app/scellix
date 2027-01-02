@@ -101,3 +101,6 @@ end $$;
 -- public.lire_cotes(apres) renvoie pour chaque item la cote la plus récente : s = 'm' (relevée par les membres) ou 'v' (automatique).
 
 -- public.lire_ventes(apres) : médiane des ventes eBay en français sur 30 jours (dès 3 ventes), tirée du relevé quotidien ValoTCG.
+
+-- prive.valo_historique : un relevé par jour et par item (déclencheur sur prive.valo_prix).
+-- public.lire_releve() : dernier relevé et relevé précédent, pour afficher ce qui a bougé.
